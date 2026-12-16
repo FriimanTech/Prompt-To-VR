@@ -1,8 +1,8 @@
 # Prompt to VR Engine
 
 <p align="center">
-  <video autoplay loop muted playsinline controls width="100%">
-    <source src="./Helper_Folder/Readme_Videos/Rifle_Shooting.mp4" type="video/mp4">
+  <video src="https://github.com/FriimanTech/Prompt-To-VR/raw/main/Helper_Folder/Readme_Videos/Rifle_Shooting.mp4" controls muted playsinline width="100%">
+    Your browser does not support the video tag.
   </video>
 </p>
 
