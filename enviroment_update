@@ -1,0 +1,573 @@
+You should add the **VR Environment Generation Stage immediately after `BuildSpec`**, before `AssetManifest`, `MechanicPlan`, and `SceneSpec`.
+
+Right now, your workflow jumps from:
+
+```text id="eytwvq"
+build_spec → asset_manifest → mechanic_plan → scene_spec
+```
+
+But that means the system starts planning assets before it fully understands **what environment strategy should be used**.
+
+The better workflow should become:
+
+```text id="h1wpol"
+build_spec
+→ vr_environment_plan
+→ asset_resolution
+→ asset_manifest_for_missing_assets
+→ mechanic_plan
+→ scene_spec / world_plan
+→ reference_images
+→ tripo_models
+→ asset_normalization
+→ code_generation
+→ scene_compile
+→ cmake_build
+→ engine_promotion
+```
+
+The big change is this:
+
+**The VR Environment Stage becomes the bridge between the user’s prompt and the rest of the pipeline.**
+It decides what should be created with C++ procedural generation, what should use existing GLB assets, and what missing assets need to be generated through Gemini → Tripo.
+
+Here is the rewritten workflow you can use:
+
+## Updated Full Pipeline With VR Environment Generation Stage
+
+The current workflow should be changed so that the VR Environment Generation Stage happens immediately after the `BuildSpec` stage. The reason this stage needs to happen early is because the system must first understand what type of VR world is being created before it decides which assets to generate, which assets to reuse, which mechanics are needed, and how the scene should be assembled.
+
+The updated pipeline should be:
+
+```text
+build_spec
+→ vr_environment_plan
+→ asset_resolution
+→ asset_manifest_for_missing_assets
+→ mechanic_plan
+→ scene_spec / world_plan
+→ reference_images
+→ tripo_models
+→ asset_normalization
+→ code_generation
+→ scene_compile
+→ cmake_build
+→ engine_promotion
+```
+
+### Step 1 — `BuildSpec`
+
+The `BuildSpec` stage still remains the first major stage. It takes the user’s raw prompt and creates the high-level game plan.
+
+The `BuildSpec` should still include the title, summary, scenes, mechanics, requested assets, comfort level, player experience, and acceptance criteria.
+
+However, the `BuildSpec` should not try to fully decide how the VR environment will be built. It should describe what the user wants, but the actual environment-building strategy should be handled by the new VR Environment Generation Stage.
+
+For example, the `BuildSpec` may say:
+
+```text
+The user wants a futuristic New York-style VR city with a massive sci-fi tower, normal city streets, tall buildings, flying vehicles, and walkable areas.
+```
+
+But it should not fully decide yet:
+
+```text
+Use procedural C++ for roads.
+Use urban_modern_bundle for city props.
+Use futuristic_tower_01.glb from sci_fi_city_bundle.
+Generate missing flying car asset through Tripo.
+```
+
+Those decisions should happen in the next stage.
+
+---
+
+### Step 2 — `vr_environment_plan`
+
+This is the new VR Environment Generation Stage.
+
+This stage is controlled by the WorldGen Orchestrator. The WorldGen Orchestrator receives the `BuildSpec` and decides how the VR environment should actually be created.
+
+The WorldGen Orchestrator has two main jobs:
+
+1. Decide what parts of the VR environment should be created using AI-generated C++ procedural code.
+2. Decide what parts of the VR environment need to come from detailed GLB 3D model assets.
+
+This stage should create a `WorldGenPlan` or `VREnvironmentPlan` schema.
+
+The plan should include:
+
+```text
+- environment type
+- world theme
+- primary generation strategy
+- procedural C++ requirements
+- required GLB assets
+- primary tile bundle
+- extra assets needed from other bundles
+- missing assets that may need to be generated
+- placement rules
+- collision requirements
+- player spawn requirements
+- performance requirements
+```
+
+For example, if the user asks for a futuristic city, the WorldGen Orchestrator may decide:
+
+```text
+Use procedural C++ for:
+- city grid
+- roads
+- sidewalks
+- building lots
+- lighting zones
+- sky
+- collision base
+- player spawn area
+
+Use GLB assets for:
+- futuristic tower
+- modern skyscrapers
+- taxis
+- streetlights
+- traffic signs
+- flying vehicles
+- storefronts
+```
+
+This stage is where the system decides the main strategy of the environment. It does not build the world yet. It creates the plan for how the world should be built.
+
+---
+
+### Step 3 — `asset_resolution`
+
+After the VR Environment Plan is created, the system should check the global GLB asset database.
+
+This is a new stage that should happen before the current `AssetManifest` stage.
+
+The purpose of `asset_resolution` is to answer:
+
+```text
+Which needed GLB assets already exist?
+Which assets can be reused from the primary bundle?
+Which assets can be pulled individually from other bundles?
+Which assets are similar enough to reuse?
+Which assets do not exist and need to be generated?
+```
+
+This changes how your asset pipeline works.
+
+Right now, the pipeline assumes assets should be planned for generation through `AssetManifest`, `reference_images`, and `tripo_models`.
+
+The new version should not generate every asset from scratch.
+
+Instead, the system should first search the asset database.
+
+For example:
+
+```text
+Need: futuristic tower
+Search result: futuristic_tower_01.glb exists in sci_fi_city_bundle
+Decision: reuse existing GLB
+
+Need: modern skyscraper
+Search result: multiple skyscrapers exist in urban_modern_bundle
+Decision: reuse existing GLBs
+
+Need: flying police drone
+Search result: no close match exists
+Decision: mark as missing asset and send to asset generation
+```
+
+The output of this stage should be an `AssetResolutionManifest`.
+
+It should include:
+
+```text
+- assets found in the database
+- assets selected from the primary bundle
+- individual assets selected from other bundles
+- similar assets approved for reuse
+- missing assets that need to be generated
+- reasons for each selection
+```
+
+This stage is important because bundles should not lock the system into only one set of assets. The orchestrator should be able to choose a primary bundle, like `urban_modern_bundle`, while still pulling one special asset from `sci_fi_city_bundle` or `fantasy_forest_bundle`.
+
+---
+
+### Step 4 — `asset_manifest_for_missing_assets`
+
+The current `AssetManifest` stage should be changed.
+
+Instead of creating a Tripo generation plan for every asset in the `BuildSpec`, it should only create generation plans for missing assets that were not found in the GLB asset database.
+
+So this stage becomes:
+
+```text
+asset_manifest_for_missing_assets
+```
+
+It should consume:
+
+```text
+BuildSpec
+WorldGenPlan
+AssetResolutionManifest
+```
+
+Then it should create image-generation and Tripo-generation prompts only for the missing assets.
+
+For example:
+
+```text
+Generate only:
+- flying_police_drone_01
+- alien_energy_bridge_01
+
+Do not generate:
+- futuristic_tower_01, because it already exists
+- modern_skyscraper_03, because it already exists
+- streetlight_01, because it already exists
+```
+
+This saves time, reduces cost, and makes the asset library more valuable over time.
+
+---
+
+### Step 5 — `mechanic_plan`
+
+The `MechanicPlan` stage should remain, but it should now consume the VR environment plan too.
+
+The `MechanicPlan` should use:
+
+```text
+BuildSpec
+WorldGenPlan
+AssetResolutionManifest
+Engine mechanic catalog
+```
+
+This lets the mechanic planner understand what the environment needs.
+
+For example, if the VR environment plan includes:
+
+```text
+- enterable futuristic tower
+- flying vehicle paths
+- elevator inside hero building
+- portals between city districts
+```
+
+Then the `MechanicPlan` can decide:
+
+```text
+Use builtin teleport locomotion.
+Use builtin grab mechanic.
+Generate new elevator mechanic if no existing one exists.
+Generate vehicle flyover behavior if needed.
+```
+
+The mechanic planner should focus on gameplay and interaction logic, not environment layout.
+
+---
+
+### Step 6 — `scene_spec / world_plan`
+
+The current `SceneSpec` stage should be expanded or paired with a new `world_plan.json`.
+
+Right now, `SceneSpec` is the deterministic ECS layout for a scene.
+
+With the new VR Environment Stage, the system needs a world-level plan that connects:
+
+```text
+- procedural C++ systems
+- selected GLB assets
+- generated GLB assets
+- asset placement
+- collision
+- lighting
+- spawn points
+- mechanic bindings
+```
+
+So this stage should consume:
+
+```text
+BuildSpec
+WorldGenPlan
+AssetResolutionManifest
+MechanicPlan
+AssetNormalization
+```
+
+Depending on your architecture, you can either:
+
+1. Expand `SceneSpec` so it includes world-generation data, or
+2. Keep `SceneSpec` focused on ECS layout and create a separate `world_plan.json`.
+
+The better option is to create a separate `world_plan.json`.
+
+The `world_plan.json` should say:
+
+```text
+Run this procedural city-grid generator.
+Load these GLB assets.
+Place the futuristic tower at the center.
+Fill the surrounding lots with urban skyscrapers.
+Place streetlights every 12 meters.
+Add collision to buildings.
+Set player spawn at street level.
+Attach mechanics to specific entities.
+```
+
+Then `SceneSpec` can remain the final ECS scene layout that the engine consumes.
+
+---
+
+### Step 7 — `reference_images`
+
+The `reference_images` stage should now only run for missing assets.
+
+It should not generate reference images for assets that already exist in the GLB asset database.
+
+For example, if the asset database already has:
+
+```text
+futuristic_tower_01.glb
+streetlight_01.glb
+taxi_01.glb
+```
+
+Then this stage should skip those.
+
+It should only create reference images for assets that were marked as missing during `asset_resolution`.
+
+---
+
+### Step 8 — `tripo_models`
+
+The `tripo_models` stage should also only run for missing assets.
+
+This stage should take the reference images for missing assets and generate new GLB models through Tripo.
+
+After Tripo creates the GLB models, the system should save those models into the project folder and prepare them to be added to the global asset database.
+
+---
+
+### Step 9 — `asset_normalization`
+
+The `asset_normalization` stage should validate and normalize both existing GLB assets and newly generated GLB assets.
+
+This stage should:
+
+```text
+- validate each GLB
+- compute bounding boxes
+- compute scale information
+- prepare collision information
+- confirm the asset can be loaded by the engine
+- write asset_normalization.json
+```
+
+If an existing GLB asset already has cached normalization metadata, the system can reuse it instead of recalculating it every time.
+
+---
+
+### Step 10 — `code_generation`
+
+The `code_generation` stage should be expanded.
+
+Right now, code generation mainly consumes `CodeTask`s from `MechanicPlan`.
+
+With the VR Environment Generation Stage added, `code_generation` should consume two types of code tasks:
+
+```text
+1. Mechanic CodeTasks
+2. Procedural Environment CodeTasks
+```
+
+Mechanic CodeTasks are for gameplay behavior.
+
+Procedural Environment CodeTasks are for generating the base VR world structure.
+
+For example, the VR Environment Plan may create procedural environment tasks like:
+
+```text
+- generate city grid
+- generate road network
+- generate sidewalks
+- generate forest terrain
+- generate cave layout
+- generate dungeon rooms
+- generate building placement zones
+```
+
+These should be written into a safe directory such as:
+
+```text
+engine/generated/world/<project_id>/
+```
+
+The generated C++ should only use allowed engine APIs, such as:
+
+```text
+EmitRoadGrid
+EmitTerrain
+EmitSidewalks
+EmitBuildingLots
+EmitCollisionSurface
+EmitSpawnPoint
+EmitLightingZone
+```
+
+The AI should not directly modify the renderer, OpenXR layer, ECS core, or physics engine.
+
+---
+
+### Step 11 — `scene_compile`
+
+The `scene_compile` stage becomes more important.
+
+It should now consume:
+
+```text
+SceneSpec
+WorldPlan
+AssetResolutionManifest
+AssetNormalization
+Generated procedural C++ outputs
+MechanicPlan
+```
+
+The scene compiler should:
+
+```text
+- run or register procedural world generators
+- resolve GLB file paths
+- place assets into the scene
+- apply scale and rotation
+- apply collision and physics
+- attach mechanics to entities
+- create final scene.json
+- create scene builds for each scene
+```
+
+This is the stage where the planned environment becomes an engine-ready scene.
+
+---
+
+### Step 12 — `cmake_build`
+
+The `cmake_build` stage should remain mostly the same.
+
+The main change is that it now needs to compile both:
+
+```text
+- generated mechanic C++ files
+- generated procedural environment C++ files
+```
+
+So the build system should include generated files from:
+
+```text
+engine/generated/mechanics/<project_id>/
+engine/generated/ai/<project_id>/
+engine/generated/dialogue/<project_id>/
+engine/generated/world/<project_id>/
+```
+
+---
+
+### Step 13 — `engine_promotion`
+
+The `engine_promotion` stage should be expanded.
+
+Right now, it promotes generated mechanics into the engine registry.
+
+With the VR Environment Stage, it should also be able to promote successful procedural environment generators and reusable assets.
+
+For example:
+
+```text
+promoted.city_grid_generator
+promoted.sidewalk_generator
+promoted.forest_terrain_generator
+promoted.dungeon_layout_generator
+```
+
+The asset database should also be updated with newly generated GLB assets so future projects can reuse them.
+
+This means the system should grow in two ways:
+
+```text
+1. The engine grows by promoting successful generated mechanics and procedural world generators.
+2. The asset database grows by saving newly generated GLB assets into reusable bundles and categories.
+```
+
+---
+
+## Main Changes to the Existing Workflow
+
+The main change is that the pipeline should stop treating asset generation as automatic.
+
+The old workflow was:
+
+```text
+BuildSpec decides assets
+→ AssetManifest plans assets
+→ Imagen creates reference images
+→ Tripo creates GLBs
+→ SceneSpec places them
+```
+
+The new workflow should be:
+
+```text
+BuildSpec describes the world
+→ WorldGen Orchestrator decides the environment strategy
+→ Asset database is searched first
+→ Existing GLBs are reused when possible
+→ Missing GLBs are generated only when needed
+→ Procedural C++ creates the base environment
+→ WorldPlan connects C++ generation with GLB placement
+→ Scene compiler assembles the final walkable VR world
+```
+
+The VR Environment Generation Stage should therefore sit between `BuildSpec` and the asset/mechanic/scene planning stages.
+
+It becomes the main decision-making layer for the world itself.
+
+The biggest structural change is this:
+
+```text id="6x8t8l"
+Old pipeline:
+BuildSpec → AssetManifest → SceneSpec
+
+New pipeline:
+BuildSpec → WorldGenPlan → AssetResolution → AssetManifest only for missing assets → WorldPlan/SceneSpec
+```
+
+So your current `AssetManifest` stage should not be deleted, but it should be **narrowed**. It should stop saying, “Here are all assets to generate,” and start saying, “Here are only the missing assets that need Imagen/Tripo.”
+
+Your current `SceneSpec` stage should also change. It should no longer be responsible for inventing the entire environment from scratch. It should consume the `WorldGenPlan`, resolved assets, and procedural world tasks, then create the final ECS layout.
+
+A clean updated summary table would look like this:
+
+|  # | Stage                               | What changes                                                                                        |
+| -: | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
+|  1 | `build_spec`                        | Still creates the top-level game plan, but does not fully decide environment strategy.              |
+|  2 | `vr_environment_plan`               | New stage. WorldGen Orchestrator decides procedural C++ vs. GLB assets.                             |
+|  3 | `asset_resolution`                  | New stage. Searches global GLB database, bundles, and individual assets before generating anything. |
+|  4 | `asset_manifest_for_missing_assets` | Changed stage. Only plans assets that do not already exist.                                         |
+|  5 | `mechanic_plan`                     | Now consumes the environment plan so mechanics match the world.                                     |
+|  6 | `scene_spec / world_plan`           | Expanded. Uses WorldGenPlan + resolved assets + mechanics to create placement and ECS layout.       |
+|  7 | `reference_images`                  | Only runs for missing assets.                                                                       |
+|  8 | `tripo_models`                      | Only creates GLBs for missing assets.                                                               |
+|  9 | `asset_normalization`               | Normalizes both existing and newly generated GLBs.                                                  |
+| 10 | `code_generation`                   | Generates both mechanic C++ and procedural environment C++.                                         |
+| 11 | `scene_compile`                     | Assembles procedural world systems + GLB placement + mechanics into final scene.                    |
+| 12 | `cmake_build`                       | Compiles engine plus generated mechanics and generated world C++ files.                             |
+| 13 | `engine_promotion`                  | Promotes reusable mechanics, procedural generators, and updates the asset database.                 |
+
+The stage you are adding is not just “another asset stage.” It is the **world-generation decision layer** that tells every later stage what kind of work they should do.

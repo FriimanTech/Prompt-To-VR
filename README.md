@@ -1,5 +1,11 @@
 # Prompt to VR Engine
 
+<p align="center">
+  <video autoplay loop muted playsinline controls width="100%">
+    <source src="./Helper_Folder/Readme_Videos/Rifle_Shooting.mp4" type="video/mp4">
+  </video>
+</p>
+
 ## Introduction
 
 **Prompt to VR Engine**, created by **FriimanTech**, is an AI-powered VR game creation engine that turns text descriptions into playable VR games for the **Meta Quest 3**, with some **PC VR support**. No Unity, Unreal Engine, or Godot is required.
