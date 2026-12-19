@@ -106,7 +106,7 @@ class SceneSpecComposer:
         self,
         *,
         instructions: str,
-        model: str = "gpt-5.6-sol",
+        model: str = "gpt-6.2-sol",
         reasoning_effort: str = "medium",
         verbosity: str = "medium",
         max_output_tokens: Optional[int] = None,

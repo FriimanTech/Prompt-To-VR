@@ -10,12 +10,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-# What ``reasoning.effort`` values GPT-5.6 actually accepts. Note that
-# ``minimal`` -- valid on gpt-5 -- was DROPPED in 5.6, which is exactly the
-# kind of silent 400 the validator below turns into a startup error. Verified
-# against https://developers.openai.com/api/docs/models/gpt-5.6-sol
-# (none | low | medium (default) | high | xhigh | max).
-REASONING_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
+# What ``reasoning.effort`` values GPT-6.2 Sol actually accepts. Note that
+# ``none`` -- valid on gpt-5.6-sol and on the cheaper gpt-6 Terra/Luna tiers --
+# is NOT offered on Sol, and ``minimal`` (valid on gpt-5) was dropped even
+# earlier. Either one is exactly the kind of silent 400 the validator below
+# turns into a startup error. Verified against
+# https://developers.openai.com/api/docs/models
+# (low | medium (default) | high | xhigh | max).
+REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 # ``text.verbosity`` on the Responses API / ``verbosity`` on Chat Completions.
 VERBOSITY_LEVELS = ("low", "medium", "high")
@@ -55,21 +57,21 @@ class Settings(BaseSettings):
     claude_hard_model: str = "claude-opus-4-7"
     claude_light_model: str = "claude-sonnet-4-6"
     # The ChatGPT fallback tiers, used when Claude is missing or errors.
-    # Both are gpt-5.6-sol: the family's flagship, ~1.05M context and 128K
-    # max output. What separates the tiers now is REASONING EFFORT, not the
-    # model -- see the two knobs below.
-    openai_hard_model: str = "gpt-5.6-sol"
-    openai_light_model: str = "gpt-5.6-sol"
+    # Both are gpt-6.2-sol: OpenAI's go-to model for everyday coding and
+    # agents, ~1.05M context and 128K max output. What separates the tiers
+    # now is REASONING EFFORT, not the model -- see the two knobs below.
+    openai_hard_model: str = "gpt-6.2-sol"
+    openai_light_model: str = "gpt-6.2-sol"
     # Effort for the hard tier (build_spec: the master planner every later
     # stage derives from). gpt-5 sent no effort at all, so this was
-    # implicitly the API default; making it explicit is what OpenAI's 5.6
-    # upgrade guide asks for.
+    # implicitly the API default; making it explicit is what OpenAI's
+    # upgrade guidance asks for.
     openai_hard_reasoning_effort: str = "high"
     # Effort for the light tier (asset_manifest). Deliberately ``medium``
     # rather than ``low``: this is the call that decides which assets are
     # ``rigged`` and which get ``animations``, at roughly 30 and 20 Tripo
     # credits each. Saving a fraction of a cent on the call that spends the
-    # credits is a false economy. ``medium`` is also gpt-5.6's own default.
+    # credits is a false economy. ``medium`` is also gpt-6.2 Sol's own default.
     openai_light_reasoning_effort: str = "medium"
     # Reference images (Stage 5): Gemini native image generation. Imagen 4
     # endpoints are discontinued after 2026-08-17; Google recommends
@@ -110,13 +112,13 @@ class Settings(BaseSettings):
 
     # --- LLM output budgets ---------------------------------------------
     # Caps the visible output (Claude) and the COMBINED reasoning +
-    # visible output (OpenAI gpt-5 / o-series) per call. Pipeline stages
+    # visible output (OpenAI gpt-6 / gpt-5 / o-series) per call. Pipeline stages
     # that produce large structured artifacts (BuildSpec, MechanicPlan,
     # SceneSpec, CodeTask) rely on these being generous enough that a
     # 900+ line user prompt does not silently truncate. The OpenAI
     # client also auto-retries with a doubled budget on
     # ``finish_reason='length'`` up to ``openai_max_tokens_ceiling``
-    # (default 128K, the per-call max for ``gpt-5``).
+    # (default 128K, the per-call max for ``gpt-6.2-sol``).
     openai_max_tokens: int = Field(default=96_000, ge=4_000, le=200_000)
     openai_max_tokens_ceiling: int = Field(
         default=128_000, ge=4_000, le=200_000
@@ -126,7 +128,7 @@ class Settings(BaseSettings):
     # Per-request HTTP timeout for the LLM providers, in seconds. The
     # OpenAI / Anthropic SDK defaults are 10 minutes which is enough to
     # make a stalled scene_spec / mechanic_plan call appear hung
-    # indefinitely. We cap at 5 minutes by default; a complex gpt-5
+    # indefinitely. We cap at 5 minutes by default; a complex gpt-6.2-sol
     # reasoning call against a large schema finishes well under that
     # budget. Tune via the matching ``*_REQUEST_TIMEOUT_SECONDS`` env
     # variables when running behind a slow proxy.
@@ -176,13 +178,13 @@ class Settings(BaseSettings):
     # when Claude is unavailable"; codegen is not a fallback, it always runs
     # on OpenAI through the Agents SDK, and it now needs an effort of its own
     # (the fallback tier's effort belongs to a Chat Completions path).
-    codegen_model: str = "gpt-5.6-sol"
+    codegen_model: str = "gpt-6.2-sol"
     # This one MUST be explicit. The Agents SDK back-fills model settings
-    # from the model NAME when an Agent passes none, and its table maps
-    # ``gpt-5`` to effort ``low`` but ``gpt-5.6-sol`` to ``none`` -- so
-    # leaving it unset would silently strip reasoning from the hardest C++
-    # generation in the pipeline. ``high``: this C++ has to compile against
-    # the engine API, and every avoidable error burns a repair round.
+    # from the model NAME when an Agent passes none, and its table has
+    # mapped gpt-5 family models to a low/none effort -- so leaving it unset
+    # risks silently stripping reasoning from the hardest C++ generation in
+    # the pipeline. ``high``: this C++ has to compile against the engine API,
+    # and every avoidable error burns a repair round.
     codegen_reasoning_effort: str = "high"
     codegen_verbosity: str = "medium"
     # Per-request HTTP timeout for the Agents SDK client, in seconds.
@@ -209,7 +211,7 @@ class Settings(BaseSettings):
     # (structured MechanicPlan output only). It classifies each BuildSpec
     # mechanic (builtin / builtin+config / builtin+config_code_edit /
     # generate), assigns controller bindings, and emits nested CodeTasks.
-    mechanic_plan_model: str = "gpt-5.6-sol"
+    mechanic_plan_model: str = "gpt-6.2-sol"
     # reasoning.effort: one of REASONING_EFFORTS.
     #
     # ``high``, raised from ``medium``: this stage authors the nested
@@ -231,7 +233,7 @@ class Settings(BaseSettings):
     # credits and each clip another ~20. Also feeds the mechanic planner,
     # the scene composer and codegen so all three agree on which characters
     # are combatants and what they can do.
-    npc_plan_model: str = "gpt-5.6-sol"
+    npc_plan_model: str = "gpt-6.2-sol"
     npc_plan_reasoning_effort: str = "high"
     npc_plan_verbosity: str = "medium"
     npc_plan_agent_max_turns: int = Field(default=30, ge=4, le=200)
@@ -244,7 +246,7 @@ class Settings(BaseSettings):
     # decided once from the prompt. High effort: it separates what the
     # prompt states from what the game obviously needs, and a wrong call is
     # either a missing Game Over screen or a health bar on a book reader.
-    game_design_model: str = "gpt-5.6-sol"
+    game_design_model: str = "gpt-6.2-sol"
     game_design_reasoning_effort: str = "high"
     game_design_verbosity: str = "medium"
     game_design_agent_max_turns: int = Field(default=20, ge=4, le=200)
@@ -258,7 +260,7 @@ class Settings(BaseSettings):
     # effort with web search: real-world dimensions and calibres are looked
     # up, and a wrong call is a gun held by its barrel or a beam rifle
     # spraying meshes.
-    interaction_design_model: str = "gpt-5.6-sol"
+    interaction_design_model: str = "gpt-6.2-sol"
     interaction_design_reasoning_effort: str = "high"
     interaction_design_verbosity: str = "medium"
     interaction_design_agent_max_turns: int = Field(default=40, ge=4, le=200)
@@ -290,7 +292,7 @@ class Settings(BaseSettings):
     # Decides, after the Tripo models exist, which provider rigs and animates
     # each character. High effort: it weighs gameplay needs against two
     # animation libraries, and a wrong call costs credits and looks wrong.
-    character_routing_model: str = "gpt-5.6-sol"
+    character_routing_model: str = "gpt-6.2-sol"
     character_routing_reasoning_effort: str = "high"
     character_routing_verbosity: str = "medium"
     character_routing_agent_max_turns: int = Field(default=30, ge=4, le=200)
@@ -319,7 +321,7 @@ class Settings(BaseSettings):
     uthana_max_generated_seconds_per_run: float = Field(default=600.0, ge=0.0)
     # The motion-plan agent's output is constrained and re-validated in code,
     # so medium effort is enough.
-    uthana_motion_plan_model: str = "gpt-5.6-sol"
+    uthana_motion_plan_model: str = "gpt-6.2-sol"
     uthana_motion_plan_reasoning_effort: str = "medium"
     uthana_motion_plan_verbosity: str = "medium"
     uthana_motion_plan_agent_max_turns: int = Field(default=20, ge=4, le=200)
@@ -331,7 +333,7 @@ class Settings(BaseSettings):
     # compiled + run offline in ptv_worldgen. World gen runs once per project
     # and the C++ must compile against the IWorldBuilder API first try, so we
     # default to a high reasoning tier (raise to ``xhigh`` for max quality).
-    world_model: str = "gpt-5.6-sol"
+    world_model: str = "gpt-6.2-sol"
     # reasoning.effort: one of REASONING_EFFORTS.
     # NOTE: a ``WORLD_REASONING_EFFORT`` entry in .env overrides this default;
     # keep it at ``high`` or ``xhigh`` -- ``medium`` risks first-try compile
@@ -368,7 +370,7 @@ class Settings(BaseSettings):
     # codegen worker default). Each worker runs its own agent, so this many
     # SceneSpec agents may be in flight at once.
     scene_spec_max_parallel_workers: int = Field(default=3, ge=1, le=16)
-    scene_spec_model: str = "gpt-5.6-sol"
+    scene_spec_model: str = "gpt-6.2-sol"
     # reasoning.effort: one of REASONING_EFFORTS.
     # SceneSpec is a mapping/composition task (assets+mechanics -> entities),
     # not deep reasoning, so ``medium`` completes well under the request
@@ -452,8 +454,8 @@ class Settings(BaseSettings):
     # Reasoning effort and verbosity are plain strings so they can come from
     # ``.env``, which means a typo (or a value a newer model dropped) would
     # otherwise surface as an opaque 400 from the provider partway through a
-    # run. Catch it at startup instead. ``minimal`` is the live example:
-    # valid on gpt-5, gone in gpt-5.6.
+    # run. Catch it at startup instead. ``none`` is the live example:
+    # valid on gpt-5.6-sol, gone on gpt-6.2 Sol.
     @field_validator(
         "openai_hard_reasoning_effort",
         "openai_light_reasoning_effort",
@@ -472,7 +474,7 @@ class Settings(BaseSettings):
         normalized = v.strip().lower()
         if normalized not in REASONING_EFFORTS:
             raise ValueError(
-                f"unknown reasoning effort {v!r}; gpt-5.6 accepts "
+                f"unknown reasoning effort {v!r}; gpt-6.2 Sol accepts "
                 f"{' | '.join(REASONING_EFFORTS)}"
             )
         return normalized

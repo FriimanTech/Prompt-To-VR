@@ -55,7 +55,7 @@ No avatar and no NPC → writes an empty plan and succeeds without any calls.
 |------|--------|
 | Tripo rig-check | `POST /v3/animations/rig-check`, **free**, one per NPC (not for the avatar) |
 | Uthana style list | `UthanaClient.list_locomotion_styles()`; on error a cached fallback list is used |
-| Routing agent | OpenAI Agents SDK (`StructuredAgent`), `gpt-5.6-sol` at reasoning `high`, verbosity `medium`; structured output `RoutingAgentOutput`; receives reference images (sent at `detail: "low"`) |
+| Routing agent | OpenAI Agents SDK (`StructuredAgent`), `gpt-6.2-sol` at reasoning `high`, verbosity `medium`; structured output `RoutingAgentOutput`; receives reference images (sent at `detail: "low"`) |
 
 No credits are spent here.
 
@@ -111,7 +111,7 @@ The un-rigged source GLB (`stage_asset_rigging._source_glb`) is hashed (SHA-256)
 
 | Setting | Env var | Default |
 |---------|---------|---------|
-| `character_routing_model` | `CHARACTER_ROUTING_MODEL` | `gpt-5.6-sol` |
+| `character_routing_model` | `CHARACTER_ROUTING_MODEL` | `gpt-6.2-sol` |
 | `character_routing_reasoning_effort` | `CHARACTER_ROUTING_REASONING_EFFORT` | `high` |
 | `character_routing_verbosity` | `CHARACTER_ROUTING_VERBOSITY` | `medium` |
 | `character_routing_agent_max_turns` | `CHARACTER_ROUTING_AGENT_MAX_TURNS` | 30 |

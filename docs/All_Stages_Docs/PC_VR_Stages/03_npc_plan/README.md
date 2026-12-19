@@ -59,7 +59,7 @@ know who can hurt the player, which factions exist and which waves come.
 
 ### Models / providers
 
-- OpenAI Agents SDK agent ("NPC director"), model `gpt-5.6-sol`, reasoning effort `high`, verbosity `medium`, **no tools**.
+- OpenAI Agents SDK agent ("NPC director"), model `gpt-6.2-sol`, reasoning effort `high`, verbosity `medium`, **no tools**.
 - Output type `NpcPlan`, non-strict schema (`make_capturing_schema(..., strict=False)`); Pydantic validates and the raw output is kept for diagnosis.
 - No Tripo / Gemini calls. Cost is one agent run, plus at most one schema-retry and one population-revision run.
 
@@ -149,7 +149,7 @@ Env vars are the upper-cased field names (read from the repo `.env`).
 
 | Setting | Env var | Default |
 |---------|---------|---------|
-| `npc_plan_model` | `NPC_PLAN_MODEL` | `gpt-5.6-sol` |
+| `npc_plan_model` | `NPC_PLAN_MODEL` | `gpt-6.2-sol` |
 | `npc_plan_reasoning_effort` | `NPC_PLAN_REASONING_EFFORT` | `high` |
 | `npc_plan_verbosity` | `NPC_PLAN_VERBOSITY` | `medium` |
 | `npc_plan_agent_max_turns` | `NPC_PLAN_AGENT_MAX_TURNS` | 30 (4–200) |

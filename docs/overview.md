@@ -45,11 +45,11 @@ prompt
   → 01.  BuildSpec (Claude Opus; OpenAI fallback)
   → 01b. Optimization preferences (keyword gate + one light LlmClient call)
   → 02.  AssetManifest (Claude Sonnet)     # objects only; environment is C++
-  → 02b. Interaction design (OpenAI gpt-5.6-sol + WebSearchTool)  # holds, sockets, weapons
-  → 03.  NPC plan (OpenAI gpt-5.6-sol)     # animate vs slide; factions; reconciles manifest
-  → 03b. Game design (OpenAI gpt-5.6-sol)  # health, lives, respawn, objectives, end screens
-  → 04.  MechanicPlan (OpenAI gpt-5.6-sol)  # reuse-first; CodeTask DAG
-  → 05.  SceneSpec (OpenAI gpt-5.6-sol, per scene)
+  → 02b. Interaction design (OpenAI gpt-6.2-sol + WebSearchTool)  # holds, sockets, weapons
+  → 03.  NPC plan (OpenAI gpt-6.2-sol)     # animate vs slide; factions; reconciles manifest
+  → 03b. Game design (OpenAI gpt-6.2-sol)  # health, lives, respawn, objectives, end screens
+  → 04.  MechanicPlan (OpenAI gpt-6.2-sol)  # reuse-first; CodeTask DAG
+  → 05.  SceneSpec (OpenAI gpt-6.2-sol, per scene)
   → 06.  Reference images (Gemini)
   → 07.  Tripo image-to-3D (textured + PBR)
   → 07b. Character routing (Tripo vs Uthana, per character)

@@ -59,7 +59,7 @@ and optional `code_task`.
 
 ### Models / providers
 
-- OpenAI Agents SDK agent (`MechanicPlanner`), `gpt-5.6-sol`, reasoning effort `high`, verbosity `medium`, **no tools**.
+- OpenAI Agents SDK agent (`MechanicPlanner`), `gpt-6.2-sol`, reasoning effort `high`, verbosity `medium`, **no tools**.
 - System prompt `mechanic_plan_system(target_device)` — the device clause names Quest's mobile budget (tighter triangles / draw calls, fewer animated characters) or PC VR.
 - No other provider. Cost: one agent run plus schema retries.
 
@@ -167,7 +167,7 @@ The engine injects no player mechanic, so the plan must name exactly the roles t
 
 | Setting | Env var | Default |
 |---------|---------|---------|
-| `mechanic_plan_model` | `MECHANIC_PLAN_MODEL` | `gpt-5.6-sol` |
+| `mechanic_plan_model` | `MECHANIC_PLAN_MODEL` | `gpt-6.2-sol` |
 | `mechanic_plan_reasoning_effort` | `MECHANIC_PLAN_REASONING_EFFORT` | `high` |
 | `mechanic_plan_verbosity` | `MECHANIC_PLAN_VERBOSITY` | `medium` |
 | `mechanic_plan_agent_max_turns` | `MECHANIC_PLAN_AGENT_MAX_TURNS` | 40 (4–200) |

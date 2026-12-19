@@ -9,7 +9,7 @@ Verified against the current SDK docs (2026):
 
 * ``from agents import Agent, Runner, WebSearchTool, ModelSettings, SQLiteSession``
 * ``from openai.types.shared import Reasoning``
-* ``Agent(model="gpt-5.6-sol", model_settings=ModelSettings(reasoning=Reasoning(effort="high"),
+* ``Agent(model="gpt-6.2-sol", model_settings=ModelSettings(reasoning=Reasoning(effort="high"),
   verbosity="medium"), tools=[WebSearchTool()], output_type=...)``
 * ``Runner.run_sync(agent, message, session=session, max_turns=...)`` -> RunResult
 * ``RunResult.final_output_as(Cls)``
@@ -147,7 +147,7 @@ class WorldArchitect:
         self,
         *,
         instructions: str,
-        model: str = "gpt-5.6-sol",
+        model: str = "gpt-6.2-sol",
         # ``high``, matching ``Settings.world_reasoning_effort``. This used
         # to default to ``xhigh`` while the stage passed ``high``, so the
         # class default documented a tier that never actually ran.

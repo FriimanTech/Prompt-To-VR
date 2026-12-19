@@ -20,7 +20,7 @@ def make_llm(settings: Settings) -> LlmClient:
     (MechanicPlan, SceneSpec, CodeTask).
 
     The ``openai_*_reasoning_effort`` knobs are what distinguish the two
-    fallback tiers, since both now run ``gpt-5.6-sol``.
+    fallback tiers, since both now run ``gpt-6.2-sol``.
     """
     return build_default_llm_client(
         anthropic_api_key=settings.anthropic_api_key,

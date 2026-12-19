@@ -44,7 +44,7 @@ OpenAI plans the game, writes gameplay code, and covers the regular LLM stages w
 3. Open the API organization's [billing overview](https://platform.openai.com/settings/organization/billing/overview). New API accounts use prepaid credits. OpenAI's help says the minimum credit purchase is $5 and the setup screen defaults to $10. Turn off auto-reload if you do not want further automatic purchases. Help: [Prepaid API billing](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing). The README's OpenAI column ($50 / $75, $100 / $150, or $200 / $300) is the balance recommended for this engine, which is more than that minimum.
 4. Put the key in `.env` as `OPENAI_API_KEY`.
 
-The engine calls `gpt-5.6-sol` for OpenAI stages. You do not pick a different model in the dashboard for the recommended setup.
+The engine calls `gpt-6.2-sol` for OpenAI stages. You do not pick a different model in the dashboard for the recommended setup.
 
 ## Gemini
 

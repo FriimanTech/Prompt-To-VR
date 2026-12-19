@@ -11,7 +11,7 @@ minus tools:
 
 * ``from agents import Agent, AgentOutputSchema, ModelSettings, Runner``
 * ``from openai.types.shared import Reasoning``
-* ``Agent(model="gpt-5.6-sol", model_settings=ModelSettings(reasoning=Reasoning(effort=...)),
+* ``Agent(model="gpt-6.2-sol", model_settings=ModelSettings(reasoning=Reasoning(effort=...)),
   output_type=AgentOutputSchema(MechanicPlan, strict_json_schema=False))``
 * ``Runner.run_sync(agent, message) -> RunResult`` ; ``RunResult.final_output_as(MechanicPlan)``
 
@@ -107,7 +107,7 @@ class MechanicPlanner:
         self,
         *,
         instructions: str,
-        model: str = "gpt-5.6-sol",
+        model: str = "gpt-6.2-sol",
         reasoning_effort: str = "high",
         verbosity: str = "medium",
         max_turns: int = 40,

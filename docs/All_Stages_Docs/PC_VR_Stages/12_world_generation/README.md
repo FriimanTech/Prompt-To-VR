@@ -50,7 +50,7 @@ This is the reverse of the original order (see the comment in [`orchestrator.py`
 
 ### Models, providers and cost
 
-- OpenAI Agents SDK, Responses API, model `world_model` = `gpt-5.6-sol`, `reasoning.effort` = `world_reasoning_effort` (default `high`; `xhigh` for maximum quality), `verbosity` = `medium`.
+- OpenAI Agents SDK, Responses API, model `world_model` = `gpt-6.2-sol`, `reasoning.effort` = `world_reasoning_effort` (default `high`; `xhigh` for maximum quality), `verbosity` = `medium`.
 - Tool: hosted `WebSearchTool` (no call cap). Persistent in-memory `SQLiteSession` per environment, so repair turns keep the agent's memory of what it wrote.
 - Cost: one high-effort agent run per environment plus repair turns; no Tripo / image spend. Environments are capped (`world_max_environments`).
 
@@ -136,7 +136,7 @@ Environment variables are the upper-cased field names (read from the repo-root `
 
 | Setting | Env var | Default |
 |---------|---------|---------|
-| `world_model` | `WORLD_MODEL` | `gpt-5.6-sol` |
+| `world_model` | `WORLD_MODEL` | `gpt-6.2-sol` |
 | `world_reasoning_effort` | `WORLD_REASONING_EFFORT` | `high` (keep `high` or `xhigh`) |
 | `world_verbosity` | `WORLD_VERBOSITY` | `medium` |
 | `world_max_repair_rounds` | `WORLD_MAX_REPAIR_ROUNDS` | 6 (1–20) |

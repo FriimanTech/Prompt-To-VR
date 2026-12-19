@@ -55,7 +55,7 @@ class InteractionDesignOutputError(InteractionDesignAgentError):
 class InteractionDesigner:
     """Owns one Agents-SDK agent that produces an InteractionDesign."""
 
-    def __init__(self, *, instructions: str, model: str = "gpt-5.6-sol",
+    def __init__(self, *, instructions: str, model: str = "gpt-6.2-sol",
                  reasoning_effort: str = "high", verbosity: str = "medium",
                  max_turns: int = 40, session_id: str = "ptv-interaction-design",
                  web_search: bool = True, runner: Optional[RunnerFn] = None,
@@ -114,7 +114,7 @@ class InteractionDesigner:
             instructions=self.instructions,
             model=self.model,
             # Effort is explicit: Agent.__post_init__ otherwise infers it from
-            # the model name, and infers ``none`` for gpt-5.6-sol.
+            # the model name, and supplies no reasoning for gpt-6.2-sol.
             model_settings=ModelSettings(
                 reasoning=Reasoning(effort=self.reasoning_effort),
                 verbosity=self.verbosity,

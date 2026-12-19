@@ -38,7 +38,7 @@ BuildSpec says *what* the game is; the manifest says *which GLBs* get made. Ever
 
 ### Models, providers and effort
 
-One `LlmClient.generate_json` call with `model=claude_light_model` (`claude-sonnet-4-6`) and system prompt `ASSET_MANIFEST_SYSTEM`; fallback is OpenAI `gpt-5.6-sol` at `openai_light_reasoning_effort` = `medium`. One extra call if NPC roster variants are missing.
+One `LlmClient.generate_json` call with `model=claude_light_model` (`claude-sonnet-4-6`) and system prompt `ASSET_MANIFEST_SYSTEM`; fallback is OpenAI `gpt-6.2-sol` at `openai_light_reasoning_effort` = `medium`. One extra call if NPC roster variants are missing.
 
 ### Failure behavior
 
@@ -110,7 +110,7 @@ No skip logic: resuming at this stage calls the LLM again and overwrites the man
 | Setting (env var) | Default |
 |-------------------|---------|
 | `claude_light_model` (`CLAUDE_LIGHT_MODEL`) | `claude-sonnet-4-6` |
-| `openai_light_model` (`OPENAI_LIGHT_MODEL`) | `gpt-5.6-sol` |
+| `openai_light_model` (`OPENAI_LIGHT_MODEL`) | `gpt-6.2-sol` |
 | `openai_light_reasoning_effort` (`OPENAI_LIGHT_REASONING_EFFORT`) | `medium` |
 | shared token / timeout settings | see Stage 1 |
 

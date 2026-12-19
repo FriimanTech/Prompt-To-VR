@@ -10,7 +10,10 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "anthropic>=0.39",
-    "openai>=1.50",
+    # gpt-6.2-sol is listed in ``openai.types.shared.chat_model.ChatModel``
+    # from openai 3.74.1 onward; the model-id guard in test_model_migration.py
+    # relies on that, so do not resolve back to a 2.x release.
+    "openai>=3.74.1",
     "google-genai>=1.0",
     # Tripo is called over plain HTTP against the V3 API rather than through
     # the official ``tripo3d`` SDK: that SDK's primary BASE_URL is still

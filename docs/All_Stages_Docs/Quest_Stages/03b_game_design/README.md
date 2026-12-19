@@ -56,7 +56,7 @@ ends. Generated code never keeps lives, respawns, restarts or quits; it reads
 
 ### Models / providers
 
-- OpenAI Agents SDK agent ("game designer"), `gpt-5.6-sol`, reasoning effort `high`, verbosity `medium`, **no tools**, prompt `GAME_DESIGN_SYSTEM`.
+- OpenAI Agents SDK agent ("game designer"), `gpt-6.2-sol`, reasoning effort `high`, verbosity `medium`, **no tools**, prompt `GAME_DESIGN_SYSTEM`.
 - Output type `GameDesign`, non-strict schema; Pydantic validates.
 - No other provider. Cost: one run, plus schema retries and up to `game_design_max_repair_rounds` revision runs.
 
@@ -137,7 +137,7 @@ Derived only from earlier structure: experience from `BuildSpec.game_type` (`com
 
 | Setting | Env var | Default |
 |---------|---------|---------|
-| `game_design_model` | `GAME_DESIGN_MODEL` | `gpt-5.6-sol` |
+| `game_design_model` | `GAME_DESIGN_MODEL` | `gpt-6.2-sol` |
 | `game_design_reasoning_effort` | `GAME_DESIGN_REASONING_EFFORT` | `high` |
 | `game_design_verbosity` | `GAME_DESIGN_VERBOSITY` | `medium` |
 | `game_design_agent_max_turns` | `GAME_DESIGN_AGENT_MAX_TURNS` | 20 (4–200) |

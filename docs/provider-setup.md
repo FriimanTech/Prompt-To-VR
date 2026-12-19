@@ -37,17 +37,18 @@ Not part of the recommended setup. Leave `ANTHROPIC_API_KEY` empty so the regula
   is unavailable (no key, rate-limited, transient API error, etc.).
 - Get an API key at <https://platform.openai.com/api-keys>.
 - Paste into `.env` as `OPENAI_API_KEY`.
-- **Every** OpenAI call in the pipeline runs `gpt-5.6-sol` (~1.05M context,
-  128K max output). What varies per stage is `reasoning.effort`, which 5.6
-  accepts as `none | low | medium (default) | high | xhigh | max`. Note that
-  `minimal` was valid on gpt-5 and is **gone** in 5.6 — the orchestrator
-  rejects it at startup rather than letting it 400 mid-run.
+- **Every** OpenAI call in the pipeline runs `gpt-6.2-sol` (~1.05M context,
+  128K max output). What varies per stage is `reasoning.effort`, which
+  gpt-6.2 Sol accepts as `low | medium (default) | high | xhigh | max`. Note
+  that `none` (valid on gpt-5.6-sol and the cheaper gpt-6 Terra/Luna tiers)
+  is **not** offered on Sol, and `minimal` was dropped after gpt-5 — the
+  orchestrator rejects either at startup rather than letting it 400 mid-run.
 - Claude-fallback tiers (configurable in `.env`). Both are the same model, so
   effort is what distinguishes them:
-  - `OPENAI_HARD_MODEL=gpt-5.6-sol` +
+  - `OPENAI_HARD_MODEL=gpt-6.2-sol` +
     `OPENAI_HARD_REASONING_EFFORT=high` — the Opus-equivalent path
     (BuildSpec, the master planner).
-  - `OPENAI_LIGHT_MODEL=gpt-5.6-sol` +
+  - `OPENAI_LIGHT_MODEL=gpt-6.2-sol` +
     `OPENAI_LIGHT_REASONING_EFFORT=medium` — the Sonnet-equivalent path
     (AssetManifest). `medium` rather than `low` deliberately: this is the
     call that decides which assets get rigged and animated, at roughly 30
@@ -275,25 +276,25 @@ Pills are red with ✗ if a key is missing.
 
 | Stage | Primary | Fallback (if Claude unavailable) | Structured? |
 |---|---|---|---|
-| BuildSpec | Anthropic `claude-opus-4-7` | OpenAI `gpt-5.6-sol` @ `high` | JSON schema |
-| Optimization preferences | keyword gate, then one light `LlmClient` call (`claude-sonnet-4-6`) + deterministic validator | OpenAI `gpt-5.6-sol` @ `medium` | JSON schema |
-| AssetManifest | Anthropic `claude-sonnet-4-6` | OpenAI `gpt-5.6-sol` @ `medium` | JSON schema |
-| Interaction design | OpenAI Agents SDK `gpt-5.6-sol` @ `high` + `WebSearchTool` + validate-and-repair | `fallback_design` | JSON schema |
-| NPC plan | OpenAI Agents SDK `gpt-5.6-sol` @ `high` (no tools) | — (OpenAI-only) | JSON schema |
-| Game design | OpenAI Agents SDK `gpt-5.6-sol` @ `high` (no tools) + validate-and-repair | — (OpenAI-only) | JSON schema |
-| MechanicPlan | OpenAI Agents SDK `gpt-5.6-sol` @ `high` (no tools) | — (OpenAI-only) | JSON schema |
-| SceneSpec (per scene) | OpenAI Agents SDK `gpt-5.6-sol` @ `medium` (no tools) + validate-and-repair | — (OpenAI-only) | JSON schema |
+| BuildSpec | Anthropic `claude-opus-4-7` | OpenAI `gpt-6.2-sol` @ `high` | JSON schema |
+| Optimization preferences | keyword gate, then one light `LlmClient` call (`claude-sonnet-4-6`) + deterministic validator | OpenAI `gpt-6.2-sol` @ `medium` | JSON schema |
+| AssetManifest | Anthropic `claude-sonnet-4-6` | OpenAI `gpt-6.2-sol` @ `medium` | JSON schema |
+| Interaction design | OpenAI Agents SDK `gpt-6.2-sol` @ `high` + `WebSearchTool` + validate-and-repair | `fallback_design` | JSON schema |
+| NPC plan | OpenAI Agents SDK `gpt-6.2-sol` @ `high` (no tools) | — (OpenAI-only) | JSON schema |
+| Game design | OpenAI Agents SDK `gpt-6.2-sol` @ `high` (no tools) + validate-and-repair | — (OpenAI-only) | JSON schema |
+| MechanicPlan | OpenAI Agents SDK `gpt-6.2-sol` @ `high` (no tools) | — (OpenAI-only) | JSON schema |
+| SceneSpec (per scene) | OpenAI Agents SDK `gpt-6.2-sol` @ `medium` (no tools) + validate-and-repair | — (OpenAI-only) | JSON schema |
 | Reference image | Google `gemini-3.1-flash-image` | — | — |
 | Image-to-3D | Tripo (default latest, configurable) | — | textured + PBR |
-| Character routing | Tripo rig-check (free) + OpenAI Agents SDK `gpt-5.6-sol` @ `high` (reference images attached) | deterministic rules | JSON schema |
+| Character routing | Tripo rig-check (free) + OpenAI Agents SDK `gpt-6.2-sol` @ `high` (reference images attached) | deterministic rules | JSON schema |
 | Uthana auto-rig | Uthana `create_character` (fingers) | Tripo rig | — |
 | Auto-rigging | Tripo rig-check + rig | — | — |
 | Animation retarget | Tripo retarget | — | — |
-| Uthana motion plan | OpenAI Agents SDK `gpt-5.6-sol` @ `medium` + code validation | deterministic defaults | JSON schema |
+| Uthana motion plan | OpenAI Agents SDK `gpt-6.2-sol` @ `medium` + code validation | deterministic defaults | JSON schema |
 | Uthana animation | Uthana list / create_locomotion / rename / download | — | — |
 | Socket generation | Google `gemini-3.8-flash` (Interactions API) segmentation + verify | geometry fallback (`heuristic`) | JSON schema |
-| C++ modules (code_generation) | OpenAI Agents SDK `codegen_model` (default `gpt-5.6-sol`) @ `high` + `WebSearchTool` | — (OpenAI-only) | free-form, guarded by boundaries |
-| World generation | OpenAI Agents SDK `world_model` (default `gpt-5.6-sol`) @ `high` + `WebSearchTool` | — (OpenAI-only) | C++ source, compile-verify |
+| C++ modules (code_generation) | OpenAI Agents SDK `codegen_model` (default `gpt-6.2-sol`) @ `high` + `WebSearchTool` | — (OpenAI-only) | free-form, guarded by boundaries |
+| World generation | OpenAI Agents SDK `world_model` (default `gpt-6.2-sol`) @ `high` + `WebSearchTool` | — (OpenAI-only) | C++ source, compile-verify |
 | Engine promotion | — (deterministic index) | — | — |
 
 The orchestrator never sends binary assets back to a provider; images go
@@ -304,7 +305,7 @@ Gemini → disk → Tripo, and C++ generation is prompt-only.
 ### `openai.BadRequestError: 'temperature' does not support 0.0 with this model`
 
 You are calling a **reasoning** model (the whole `gpt-5*` family including
-`gpt-5.6-sol`, or the `o1`/`o3`/`o4` families). Those models reject
+`gpt-6.2-sol`, or the `o1`/`o3`/`o4` families). Those models reject
 `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, and
 `logprobs`. The bundled `OpenAIClient` detects this automatically and omits
 the kwargs; if you still see the error, make sure you're on the current
@@ -316,7 +317,7 @@ build (pull the repo) or pin a non-reasoning model like
 Reasoning models spend tokens "thinking" before they emit the final JSON,
 and `max_completion_tokens` caps the TOTAL of reasoning plus visible output.
 The default cap is 96K with an auto-retry up to 128K (exactly
-`gpt-5.6-sol`'s max output). If a complex BuildSpec or long CodeTask still
+`gpt-6.2-sol`'s max output). If a complex BuildSpec or long CodeTask still
 hits it, either:
 
 * raise `OPENAI_MAX_TOKENS` (or pass `max_tokens=...` on the call), or

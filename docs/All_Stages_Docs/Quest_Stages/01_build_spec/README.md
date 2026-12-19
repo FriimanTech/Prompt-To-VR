@@ -41,7 +41,7 @@ Nearly every later stage reads it: `asset_manifest`, `interaction_design`, `npc_
 One structured-output call through the shared `LlmClient` (`pipeline/llm.py` → `make_llm`), **not** an Agents SDK agent:
 
 - Primary: Claude **hard** tier, `claude_hard_model` = `claude-opus-4-7`.
-- Fallback (no Anthropic key or API error): OpenAI `openai_hard_model` = `gpt-5.6-sol` at `openai_hard_reasoning_effort` = `high`, via Chat Completions JSON mode with the schema in the system prompt; the result is re-validated with the same Pydantic model.
+- Fallback (no Anthropic key or API error): OpenAI `openai_hard_model` = `gpt-6.2-sol` at `openai_hard_reasoning_effort` = `high`, via Chat Completions JSON mode with the schema in the system prompt; the result is re-validated with the same Pydantic model.
 
 Cost: one LLM call, plus up to two retries if the NPC roster breaks its rules.
 
@@ -128,7 +128,7 @@ Env vars are the upper-cased field names, read from the repo `.env`.
 | Setting (env var) | Default |
 |-------------------|---------|
 | `claude_hard_model` (`CLAUDE_HARD_MODEL`) | `claude-opus-4-7` |
-| `openai_hard_model` (`OPENAI_HARD_MODEL`) | `gpt-5.6-sol` |
+| `openai_hard_model` (`OPENAI_HARD_MODEL`) | `gpt-6.2-sol` |
 | `openai_hard_reasoning_effort` (`OPENAI_HARD_REASONING_EFFORT`) | `high` |
 | `claude_max_tokens` (`CLAUDE_MAX_TOKENS`) | 32 000 |
 | `openai_max_tokens` / `openai_max_tokens_ceiling` | 96 000 / 128 000 |

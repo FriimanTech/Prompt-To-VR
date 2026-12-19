@@ -3,7 +3,7 @@ the C++ for the VR environment, iterating under a compile-and-repair loop.
 
 Flow
 ----
-1. Build the architect (OpenAI Agents SDK, gpt-5.6-sol @ reasoning high,
+1. Build the architect (OpenAI Agents SDK, gpt-6.2-sol @ reasoning high,
    WebSearchTool, persistent Session) and hand it the engine guide + game brief.
 2. Write its bounded C++ into ``engine/generated/world/<project_id>/`` (world
    include whitelist enforced; violations are fed back to the agent).

@@ -410,7 +410,7 @@ def run_with_runner(
     # Codegen has its own model knobs rather than borrowing
     # ``openai_hard_model`` (which means "what we use when Claude is down").
     # The effort in particular must be explicit: the Agents SDK infers it
-    # from the model name otherwise, and infers ``none`` for gpt-5.6-sol.
+    # from the model name otherwise, and supplies no reasoning for gpt-6.2-sol.
     runtime = _StageRuntime(
         ctx=ctx,
         board=board,

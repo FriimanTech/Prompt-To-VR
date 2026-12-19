@@ -14,7 +14,7 @@ asset_manifest -> interaction_design -> ... -> asset_normalization
                -> socket_generation -> asset_contract -> ... -> scene_compile
 ```
 
-1. **`interaction_design`** (agent, `gpt-5.6-sol` high + web search) decides,
+1. **`interaction_design`** (agent, `gpt-6.2-sol` high + web search) decides,
    per non-character asset, its `usage`, its `hold` profile and the `sockets`
    it needs. Each socket has a `kind` and a `part_description` in plain words
    ("the pistol's handle below the slide, where the palm wraps"). Scenery gets

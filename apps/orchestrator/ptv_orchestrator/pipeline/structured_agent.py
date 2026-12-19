@@ -84,7 +84,7 @@ class StructuredAgent(Generic[T]):
         name: str,
         instructions: str,
         output_model: Type[T],
-        model: str = "gpt-5.6-sol",
+        model: str = "gpt-6.2-sol",
         reasoning_effort: str = "high",
         verbosity: str = "medium",
         max_turns: int = 30,

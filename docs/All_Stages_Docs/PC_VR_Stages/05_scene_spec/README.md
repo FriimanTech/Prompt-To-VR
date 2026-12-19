@@ -60,7 +60,7 @@ Spec files for scenes the BuildSpec no longer has are deleted
 
 ### Models / providers
 
-- OpenAI Agents SDK agent (`SceneSpecComposer`), one per scene, `gpt-5.6-sol`, reasoning effort `medium`, verbosity `medium`, `max_tokens` = `scene_spec_max_output_tokens` (64,000), **no tools**.
+- OpenAI Agents SDK agent (`SceneSpecComposer`), one per scene, `gpt-6.2-sol`, reasoning effort `medium`, verbosity `medium`, `max_tokens` = `scene_spec_max_output_tokens` (64,000), **no tools**.
 - Repair rounds reuse the same agent session (`SQLiteSession`, id `ptv-scene-<project_id>-<scene_id>`).
 - System prompt `scene_spec_system(target_device, max_entities=scene_spec_max_entities)` — the entity budget and the Quest / PC VR device clause are baked in.
 - No other provider; cost scales with the number of scenes not already on disk.
@@ -165,7 +165,7 @@ An `EquipSlotSpec` is a place **on the wearer** (a hip holster), never on the ho
 
 | Setting | Env var | Default |
 |---------|---------|---------|
-| `scene_spec_model` | `SCENE_SPEC_MODEL` | `gpt-5.6-sol` |
+| `scene_spec_model` | `SCENE_SPEC_MODEL` | `gpt-6.2-sol` |
 | `scene_spec_reasoning_effort` | `SCENE_SPEC_REASONING_EFFORT` | `medium` |
 | `scene_spec_verbosity` | `SCENE_SPEC_VERBOSITY` | `medium` |
 | `scene_spec_max_output_tokens` | `SCENE_SPEC_MAX_OUTPUT_TOKENS` | 64,000 (4,000–128,000) |

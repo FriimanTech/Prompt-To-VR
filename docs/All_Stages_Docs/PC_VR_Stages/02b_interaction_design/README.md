@@ -40,7 +40,7 @@ Previously every prop got the same two guessed sockets (`muzzle`, `grip`) and ev
 
 ### Models, providers and effort
 
-OpenAI Agents SDK agent (Responses API): `interaction_design_model` = `gpt-5.6-sol`, reasoning effort `high` (set explicitly, because the SDK otherwise infers `none` for this model), verbosity `medium`, `WebSearchTool` on (real dimensions, calibres, rates of fire). System prompt `INTERACTION_DESIGN_SYSTEM`. Not routed through the Claude `LlmClient`.
+OpenAI Agents SDK agent (Responses API): `interaction_design_model` = `gpt-6.2-sol`, reasoning effort `high` (set explicitly, because the SDK otherwise supplies no reasoning for this model), verbosity `medium`, `WebSearchTool` on (real dimensions, calibres, rates of fire). System prompt `INTERACTION_DESIGN_SYSTEM`. Not routed through the Claude `LlmClient`.
 
 ### Failure behavior
 
@@ -95,7 +95,7 @@ For `prop` items only, by name: bow, launcher (RPG rocket), rifle (hybrid auto 7
 
 | Setting | Default |
 |---------|---------|
-| `interaction_design_model` | `gpt-5.6-sol` |
+| `interaction_design_model` | `gpt-6.2-sol` |
 | `interaction_design_reasoning_effort` | `high` |
 | `interaction_design_verbosity` | `medium` |
 | `interaction_design_agent_max_turns` | 40 (4..200) |

@@ -1,4 +1,4 @@
-"""Every OpenAI call in the pipeline runs gpt-5.6-sol at a chosen effort.
+"""Every OpenAI call in the pipeline runs gpt-6.2-sol at a chosen effort.
 
 The model rename was the easy part of this migration. The trap was that
 :class:`agents.Agent` back-fills ``model_settings`` from the model NAME when
@@ -7,10 +7,12 @@ a caller passes none::
     if self.model is not None and self.model_settings == get_default_model_settings():
         self.model_settings = _initial_model_settings_for_model(self.model)
 
-and the SDK's table maps ``gpt-5`` to effort ``low`` but ``gpt-5.6-sol`` to
-``none``. The codegen stage passed no model settings, so renaming its model
-would have silently stripped reasoning from the hardest C++ generation in
-the pipeline -- no error, no log line, just worse code.
+and the SDK's table only knows the models shipped with the installed
+package: it maps ``gpt-5`` to effort ``low`` and ``gpt-5.6-sol`` to
+``none``, and for a model it does not recognise yet -- such as
+``gpt-6.2-sol`` -- it supplies NO reasoning at all. Either way a stage that
+passed no model settings would run the hardest C++ generation without the
+reasoning effort it needs -- no error, no log line, just worse code.
 
 So these tests do not check that a string was changed. They construct the
 REAL ``Agent`` each stage builds and assert the effort that actually reaches
@@ -32,7 +34,7 @@ from ptv_orchestrator.settings import (
 
 agents = pytest.importorskip("agents")
 
-EXPECTED_MODEL = "gpt-5.6-sol"
+EXPECTED_MODEL = "gpt-6.2-sol"
 
 
 def _settings(tmp_path: Path, **overrides: Any) -> Settings:
@@ -89,12 +91,16 @@ def test_configured_models_are_known_to_the_installed_openai_sdk(
         assert getattr(s, model_field) in known, model_field
 
 
-def test_minimal_effort_is_rejected(tmp_path: Path) -> None:
-    """``minimal`` was valid on gpt-5 and dropped in 5.6, so a leftover
+def test_minimal_and_none_efforts_are_rejected(tmp_path: Path) -> None:
+    """``minimal`` was dropped after gpt-5; ``none`` is valid on gpt-5.6-sol
+    and the cheaper gpt-6 Terra/Luna tiers but NOT on gpt-6.2 Sol. A leftover
     value in .env must fail at startup rather than as a 400 mid-run."""
     assert "minimal" not in REASONING_EFFORTS
+    assert "none" not in REASONING_EFFORTS
     with pytest.raises(Exception, match="unknown reasoning effort"):
         _settings(tmp_path, codegen_reasoning_effort="minimal")
+    with pytest.raises(Exception, match="unknown reasoning effort"):
+        _settings(tmp_path, codegen_reasoning_effort="none")
 
 
 def test_verbosity_is_validated(tmp_path: Path) -> None:
@@ -157,15 +163,19 @@ class _AgentCapture:
 def test_sdk_would_silently_strip_reasoning_without_explicit_settings() -> None:
     """The hazard this whole test module exists for.
 
+    The installed Agents SDK does not recognise ``gpt-6.2-sol`` yet, so it
+    back-fills NO reasoning configuration at all: an Agent built with just
+    the model name gets ``reasoning is None`` and runs at the model's own
+    default. That is exactly why every stage passes an explicit effort.
+
     If this ever starts failing, the SDK changed its back-fill table and the
     explicit settings below may no longer be load-bearing -- but do not
     remove them on that basis.
     """
     inferred = agents.Agent(name="probe", model=EXPECTED_MODEL)
-    assert inferred.model_settings.reasoning is not None
-    assert inferred.model_settings.reasoning.effort == "none", (
-        "SDK no longer infers 'none' for gpt-5.6-sol; re-check the codegen "
-        "stage's explicit model settings"
+    assert inferred.model_settings.reasoning is None, (
+        "SDK now infers a reasoning effort for gpt-6.2-sol; re-check the "
+        "codegen stage's explicit model settings"
     )
 
 
@@ -321,8 +331,8 @@ def test_codegen_agent_gets_explicit_high_effort(
     model_arg = cap.kwargs["model"]
     assert getattr(model_arg, "model", model_arg) == EXPECTED_MODEL
     assert cap.effort == "high", (
-        "codegen lost its explicit reasoning effort; the SDK will infer "
-        "'none' for gpt-5.6-sol"
+        "codegen lost its explicit reasoning effort; the SDK supplies no "
+        "reasoning for gpt-6.2-sol"
     )
     assert cap.verbosity == s.codegen_verbosity
     assert cap.kwargs["tools"], "codegen lost its WebSearchTool"
@@ -373,7 +383,7 @@ def test_codegen_client_gets_a_timeout_longer_than_the_sdk_default(
 
     with pytest.raises(codegen_agent.CodegenAgentError):
         codegen_agent.run_codegen_agent(
-            inp, model="gpt-5.6-sol", request_timeout_seconds=1234.0
+            inp, model="gpt-6.2-sol", request_timeout_seconds=1234.0
         )
 
     client = cap.kwargs["model"]._client
@@ -389,5 +399,5 @@ def test_codegen_reads_its_own_settings_not_the_fallback_tier(
     """``openai_hard_model`` means 'what we use when Claude is down'.
     Codegen always runs on OpenAI, so it owns its own knobs -- otherwise
     tuning the fallback would silently retune C++ generation."""
-    s = _settings(tmp_path, openai_hard_model="gpt-5.6-luna")
+    s = _settings(tmp_path, openai_hard_model="gpt-6-luna")
     assert s.codegen_model == EXPECTED_MODEL

@@ -21,14 +21,15 @@ alwaysApply: false
 ## OpenAI
 
 - Python SDK: `openai`. Agents: `openai-agents` (import path `agents`).
-- **Every** OpenAI call in the pipeline runs `gpt-5.6-sol` (~1.05M context,
+- **Every** OpenAI call in the pipeline runs `gpt-6.2-sol` (~1.05M context,
   128K max output). What varies per stage is `reasoning.effort`.
-- `reasoning.effort` on gpt-5.6 accepts
-  `none | low | medium (default) | high | xhigh | max`. **`minimal` was valid
-  on gpt-5 and is GONE in 5.6** — `Settings` validates the value at startup
-  so a stale `.env` entry fails there rather than as a 400 mid-run.
+- `reasoning.effort` on gpt-6.2 Sol accepts
+  `low | medium (default) | high | xhigh | max`. **`none` (valid on
+  gpt-5.6-sol and the cheaper gpt-6 Terra/Luna tiers) is NOT offered on Sol,
+  and `minimal` was dropped after gpt-5** — `Settings` validates the value at
+  startup so a stale `.env` entry fails there rather than as a 400 mid-run.
 - Claude-fallback tiers are `(model, effort)` PAIRS, not just model names:
-  both tiers are `gpt-5.6-sol`, separated by
+  both tiers are `gpt-6.2-sol`, separated by
   `OPENAI_HARD_REASONING_EFFORT` (`high`) and
   `OPENAI_LIGHT_REASONING_EFFORT` (`medium`). Any new call path through
   `LlmClient` must forward the effort; dropping it silently collapses the
@@ -44,7 +45,7 @@ alwaysApply: false
   original Pydantic model, matching the Claude path exactly.
 - **Agents SDK: never construct an `Agent` without `model_settings`.**
   `Agent.__post_init__` back-fills them from the model NAME, and its table
-  maps `gpt-5.6-sol` to effort `none` — i.e. no reasoning at all, silently.
+  maps `gpt-6.2-sol` to effort `none` — i.e. no reasoning at all, silently.
   Always pass `ModelSettings(reasoning=Reasoning(effort=...), verbosity=...)`
   explicitly. `apps/orchestrator/tests/test_model_migration.py` guards this.
 - **Tools + reasoning is Responses-only on 5.6.** Chat Completions permits

@@ -912,7 +912,7 @@ public:
     bool place_player(const Vec3& feet, float yaw) override {
         if (!std::isfinite(feet.x) || !std::isfinite(feet.y) ||
             !std::isfinite(feet.z) || !std::isfinite(yaw)) {
-            return false;
+        return false;
         }
         if (app_->player_entity_ == entt::null) return false;
         app_->set_rig_world_position(feet);
@@ -3652,15 +3652,15 @@ void Application::create_player_body() {
     // crate -- both of which the "ducks damage the player" case needs. An
     // adopted rig keeps whatever health and faction the scene authored.
     if (!world_.registry().all_of<CHealth>(e)) {
-        CHealth hp{};
-        hp.current = hp.max = 100.0f;
-        world_.registry().emplace<CHealth>(e, hp);
+    CHealth hp{};
+    hp.current = hp.max = 100.0f;
+    world_.registry().emplace<CHealth>(e, hp);
     }
     if (!world_.registry().all_of<CFaction>(e)) {
-        CFaction faction{};
-        faction.id = "player";
-        faction.hostile_to = {"enemy"};
-        world_.registry().emplace<CFaction>(e, std::move(faction));
+    CFaction faction{};
+    faction.id = "player";
+    faction.hostile_to = {"enemy"};
+    world_.registry().emplace<CFaction>(e, std::move(faction));
     }
 
     player_entity_ = e;
@@ -5075,7 +5075,7 @@ void Application::begin_death(std::uint32_t entity) {
     // revived in place or respawned, and a capsule-less player walks
     // through walls on the way to the Game Over screen.
     if (entity != static_cast<std::uint32_t>(player_entity_)) {
-        physics_.remove_body(entity);
+    physics_.remove_body(entity);
     }
 
     // Stop it steering: an entity with a locomotion intent would keep
@@ -5925,7 +5925,7 @@ int Application::run(const Config& cfg) {
         bool aim_world_valid[2]{false, false};
         for (int h = 0; h < 2; ++h) {
             if (scripted[h]) {
-                if (hand_valid[h]) {
+            if (hand_valid[h]) {
                     hand_world[h] = glm::translate(Mat4(1.0f), scripted_pos[h]) *
                                     glm::mat4_cast(scripted_rot[h]);
                     hand_world_pos[h] = scripted_pos[h];

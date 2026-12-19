@@ -342,7 +342,7 @@ from openai.types.shared import Reasoning
 agent = Agent(
     name=f"ptv-codegen-{task.id}",
     instructions=CODE_TASK_SYSTEM,
-    model="gpt-5.6-sol",                    # settings.codegen_model
+    model="gpt-6.2-sol",                    # settings.codegen_model
     model_settings=ModelSettings(           # MUST be explicit -- see below
         reasoning=Reasoning(effort="high"), # settings.codegen_reasoning_effort
         verbosity="medium",
@@ -364,11 +364,12 @@ if self.model is not None and self.model_settings == get_default_model_settings(
     self.model_settings = _initial_model_settings_for_model(self.model)
 ```
 
-The SDK's table maps `gpt-5` to effort `low` but `gpt-5.6-sol` to effort
-**`none`**. This stage passed no settings for most of its life, so the model
-upgrade alone would have silently removed reasoning from the hardest C++
-generation in the pipeline — no error, no log line, just worse code and more
-compile-repair rounds. `apps/orchestrator/tests/test_model_migration.py`
+The SDK's table maps `gpt-5` to effort `low` and `gpt-5.6-sol` to effort
+**`none`**, and for a model it does not recognise yet — such as
+`gpt-6.2-sol` — it supplies **no reasoning at all**. This stage passed no
+settings for most of its life, so the model upgrade alone would have silently
+removed reasoning from the hardest C++ generation in the pipeline — no error,
+no log line, just worse code and more compile-repair rounds. `apps/orchestrator/tests/test_model_migration.py`
 asserts the constructed `Agent` really carries `high`.
 
 Codegen also reads its **own** `codegen_model` rather than
@@ -647,8 +648,8 @@ CODEGEN_MAX_PARALLEL_AGENTS=3
 OPENAI_API_KEY=sk-...
 
 # Model + reasoning effort the SDK targets for THIS stage. Effort must be
-# explicit: the SDK infers `none` for gpt-5.6-sol when it is omitted.
-CODEGEN_MODEL=gpt-5.6-sol
+# explicit: the SDK supplies no reasoning for gpt-6.2-sol when it is omitted.
+CODEGEN_MODEL=gpt-6.2-sol
 CODEGEN_REASONING_EFFORT=high
 ```
 
@@ -728,7 +729,7 @@ uses `ctx.projectiles->launch` (or `preset("<projectile id>")`) and
 
 ## Classifications (MechanicPlan)
 
-The MechanicPlan stage (an OpenAI Agents SDK agent, `gpt-5.6-sol`, no tools —
+The MechanicPlan stage (an OpenAI Agents SDK agent, `gpt-6.2-sol`, no tools —
 plan output only) classifies each mechanic:
 
 * `builtin` — a catalog mechanic satisfies as-is.

@@ -57,8 +57,8 @@ Mechanics that open a door, wait on a lever, use a portal or send the player to 
 
 ### Models, providers and reasoning
 
-- OpenAI Agents SDK on the **Responses API** (`OpenAIResponsesModel` with an `AsyncOpenAI` client whose timeout is `codegen_request_timeout_seconds`), model `codegen_model` = `gpt-5.6-sol`.
-- `reasoning.effort` = `codegen_reasoning_effort` (`high`) passed **explicitly**: when an Agent gets no model settings the SDK back-fills them from the model name and infers `none` for `gpt-5.6-sol`, which would silently strip reasoning. Responses is also required because 5.6 only allows reasoning together with tools there.
+- OpenAI Agents SDK on the **Responses API** (`OpenAIResponsesModel` with an `AsyncOpenAI` client whose timeout is `codegen_request_timeout_seconds`), model `codegen_model` = `gpt-6.2-sol`.
+- `reasoning.effort` = `codegen_reasoning_effort` (`high`) passed **explicitly**: when an Agent gets no model settings the SDK back-fills them from the model name and supplies no reasoning for `gpt-6.2-sol` (unrecognised by the installed SDK), which would silently strip reasoning. Responses is also required because gpt-6.2 Sol only allows reasoning together with tools there.
 - Tool: hosted `WebSearchTool`, no numeric cap.
 - Structured output `CodegenAgentResult` (`files[]` 1–16 entries, `exports`).
 - Cost: one agent run per CodeTask, plus contract-repair and compile-repair runs.
@@ -174,7 +174,7 @@ Environment variables are the upper-cased field names.
 
 | Setting | Env var | Default |
 |---------|---------|---------|
-| `codegen_model` | `CODEGEN_MODEL` | `gpt-5.6-sol` |
+| `codegen_model` | `CODEGEN_MODEL` | `gpt-6.2-sol` |
 | `codegen_reasoning_effort` | `CODEGEN_REASONING_EFFORT` | `high` (validated at startup; `minimal` is rejected) |
 | `codegen_verbosity` | `CODEGEN_VERBOSITY` | `medium` |
 | `codegen_max_parallel_agents` | `CODEGEN_MAX_PARALLEL_AGENTS` | 3 (1–16) |

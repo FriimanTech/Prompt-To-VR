@@ -1,6 +1,6 @@
 """Stage 3: BuildSpec + AssetManifest -> MechanicPlan (OpenAI Agents SDK).
 
-The planner is an agent (gpt-5.6-sol, no tools), not a single LLM call.
+The planner is an agent (gpt-6.2-sol, no tools), not a single LLM call.
 It is reuse-first: at runtime we append the engine catalog (built-in
 mechanics + mechanics promoted from past games) so the agent classifies
 each mechanic against that catalog before flagging anything as "generate".

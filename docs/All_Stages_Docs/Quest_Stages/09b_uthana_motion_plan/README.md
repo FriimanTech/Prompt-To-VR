@@ -41,7 +41,7 @@ Uthana generation is billed by motion seconds. Planning first means the plan can
 
 ### Models / providers
 
-- Agent: OpenAI Agents SDK `StructuredAgent`, `uthana_motion_plan_model` = `gpt-5.6-sol`, reasoning effort **`medium`**, verbosity `medium`, output model `UthanaMotionAgentOutput`, system prompt `UTHANA_MOTION_PLAN_SYSTEM`. No tools.
+- Agent: OpenAI Agents SDK `StructuredAgent`, `uthana_motion_plan_model` = `gpt-6.2-sol`, reasoning effort **`medium`**, verbosity `medium`, output model `UthanaMotionAgentOutput`, system prompt `UTHANA_MOTION_PLAN_SYSTEM`. No tools.
 - Uthana (SDK-backed `UthanaClient`): `list_locomotion_styles()`, `get_motion(idle_id)`.
 
 ### Cost
@@ -107,7 +107,7 @@ The stage has no skip logic: each run re-measures and re-asks the agent. That is
 | `uthana_api_key` | `UTHANA_API_KEY` | — |
 | `uthana_idle_motion_id` | `UTHANA_IDLE_MOTION_ID` | `msf9nhQ4yyTJ` |
 | `uthana_locomotion_strides` | `UTHANA_LOCOMOTION_STRIDES` | `5` (1–5) |
-| `uthana_motion_plan_model` | `UTHANA_MOTION_PLAN_MODEL` | `gpt-5.6-sol` |
+| `uthana_motion_plan_model` | `UTHANA_MOTION_PLAN_MODEL` | `gpt-6.2-sol` |
 | `uthana_motion_plan_reasoning_effort` | `UTHANA_MOTION_PLAN_REASONING_EFFORT` | `medium` |
 | `uthana_motion_plan_verbosity` | `UTHANA_MOTION_PLAN_VERBOSITY` | `medium` |
 | `uthana_motion_plan_agent_max_turns` | `UTHANA_MOTION_PLAN_AGENT_MAX_TURNS` | `20` |

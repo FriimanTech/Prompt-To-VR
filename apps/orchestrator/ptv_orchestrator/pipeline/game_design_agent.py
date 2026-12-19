@@ -48,7 +48,7 @@ class GameDesignOutputError(GameDesignAgentError):
 class GameDesigner:
     """Owns one Agents-SDK agent that produces a GameDesign."""
 
-    def __init__(self, *, instructions: str, model: str = "gpt-5.6-sol",
+    def __init__(self, *, instructions: str, model: str = "gpt-6.2-sol",
                  reasoning_effort: str = "high", verbosity: str = "medium",
                  max_turns: int = 20, session_id: str = "ptv-game-design",
                  runner: Optional[RunnerFn] = None, log: Optional[LogFn] = None,
@@ -105,7 +105,7 @@ class GameDesigner:
             instructions=self.instructions,
             model=self.model,
             # Effort is explicit: Agent.__post_init__ otherwise infers it from
-            # the model name, and infers ``none`` for gpt-5.6-sol.
+            # the model name, and supplies no reasoning for gpt-6.2-sol.
             model_settings=ModelSettings(
                 reasoning=Reasoning(effort=self.reasoning_effort),
                 verbosity=self.verbosity,

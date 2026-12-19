@@ -15,7 +15,7 @@ This keeps the call site stable: stage code always passes Claude model
 names; the facade rewrites them if we fall over to OpenAI.
 
 A "tier" is a ``(model, reasoning_effort)`` pair, not just a model name.
-Both tiers now run ``gpt-5.6-sol``, so effort is the ONLY thing that
+Both tiers now run ``gpt-6.2-sol``, so effort is the ONLY thing that
 distinguishes the Opus-equivalent path from the Sonnet-equivalent one --
 which is why this facade has to forward it. It previously translated the
 model name and dropped the effort on the floor, leaving every fallback call

@@ -32,7 +32,7 @@ flowchart LR
 
 ### 1. `game_design` stage (after `npc_plan`, before `mechanic_plan`)
 
-An Agents-SDK designer (`gpt-5.6-sol`, reasoning `high`, no tools) reads:
+An Agents-SDK designer (`gpt-6.2-sol`, reasoning `high`, no tools) reads:
 
 - the original prompt, which is where explicit rules live ("3 lives",
   "survive 3 minutes") and the text every `prompt_quote` must match;

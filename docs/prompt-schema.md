@@ -29,11 +29,11 @@ A concrete example prompt lives in the `NewProjectPage` sample text.
 |---|---|---|
 | `BuildSpec` | `build_spec.json` | Claude Opus (via `LlmClient`; OpenAI fallback) |
 | `AssetManifest` | `asset_manifest.json` | Claude Sonnet (via `LlmClient`; OpenAI fallback) |
-| `InteractionDesign` | `interaction_design.json` | OpenAI Agents SDK `gpt-5.6-sol` (`WebSearchTool`) + deterministic validate/repair; how every item is held, its sockets, its weapon / melee / shield / bow spec and the projectiles; reconciles manifest. See [sockets.md](sockets.md), [weapons.md](weapons.md) |
-| `NpcPlan` | `npc_plan.json` | OpenAI Agents SDK `gpt-5.6-sol` (no tools); reconciles manifest |
-| `GameDesign` | `game_design.json` | OpenAI Agents SDK `gpt-5.6-sol` (no tools) + deterministic validate/repair; see [game-flow.md](game-flow.md) |
-| `MechanicPlan` | `mechanic_plan.json` | OpenAI Agents SDK `gpt-5.6-sol` (no tools) |
-| `SceneSpec` | `scene_spec.<scene_id>.json`, `scene_spec.json` | OpenAI Agents SDK `gpt-5.6-sol` (per scene) |
+| `InteractionDesign` | `interaction_design.json` | OpenAI Agents SDK `gpt-6.2-sol` (`WebSearchTool`) + deterministic validate/repair; how every item is held, its sockets, its weapon / melee / shield / bow spec and the projectiles; reconciles manifest. See [sockets.md](sockets.md), [weapons.md](weapons.md) |
+| `NpcPlan` | `npc_plan.json` | OpenAI Agents SDK `gpt-6.2-sol` (no tools); reconciles manifest |
+| `GameDesign` | `game_design.json` | OpenAI Agents SDK `gpt-6.2-sol` (no tools) + deterministic validate/repair; see [game-flow.md](game-flow.md) |
+| `MechanicPlan` | `mechanic_plan.json` | OpenAI Agents SDK `gpt-6.2-sol` (no tools) |
+| `SceneSpec` | `scene_spec.<scene_id>.json`, `scene_spec.json` | OpenAI Agents SDK `gpt-6.2-sol` (per scene) |
 | `CodeTask` (embedded in MechanicPlan) | `*.codetask.json` beside generated `*.cpp` | MechanicPlan stage (executed by codegen agents) |
 | Character routing | `character_routing.json` (+ `tripo_rig_check.json`) | `character_routing` (Tripo rig-check + OpenAI agent); see [uthana.md](uthana.md) |
 | Uthana rig record | `uthana_rig.json`, `model_uthana_rigged.glb` | `uthana_rigging` |

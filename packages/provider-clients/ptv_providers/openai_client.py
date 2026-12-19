@@ -1,25 +1,27 @@
 """OpenAIClient: ChatGPT fallback for Claude.
 
-Verified September 2026:
-    * Both tiers are ``gpt-5.6-sol``: the GPT-5.6 flagship, ~1.05M context
-      and 128K max output. The tiers differ by REASONING EFFORT rather than
-      by model -- ``hard_reasoning_effort`` for the Opus-equivalent path and
+Verified December 2026:
+    * Both tiers are ``gpt-6.2-sol``: OpenAI's go-to model for everyday
+      coding and agents, ~1.05M context and 128K max output. The tiers
+      differ by REASONING EFFORT rather than by model --
+      ``hard_reasoning_effort`` for the Opus-equivalent path and
       ``light_reasoning_effort`` for the Sonnet-equivalent one.
-    * ``reasoning.effort`` on 5.6 accepts ``none | low | medium (default) |
-      high | xhigh | max``. ``minimal`` was valid on gpt-5 and is GONE in
-      5.6, so passing it now returns a 400.
+    * ``reasoning.effort`` on gpt-6.2 Sol accepts ``low | medium (default) |
+      high | xhigh | max``. ``none`` (valid on gpt-5.6-sol and on the cheaper
+      gpt-6 Terra/Luna tiers) is NOT offered on Sol, and ``minimal`` (valid on
+      gpt-5) was dropped earlier still; passing either now returns a 400.
     * Python SDK: ``openai`` (``pip install openai``).
     * Structured outputs: we use ``response_format={"type": "json_object"}``
       plus the JSON Schema embedded in the system prompt. The caller
       re-validates with Pydantic, which matches how the Anthropic client
       behaves.
 
-This client talks to **Chat Completions**, which is fine for 5.6 because we
-send no tools. OpenAI's 5.6 guidance is that reasoning combined with
+This client talks to **Chat Completions**, which is fine for Sol because we
+send no tools. OpenAI's guidance is that reasoning combined with
 *function tools* requires the Responses API; the tool-using stages
 (world generation, codegen) go through the Agents SDK, which uses Responses.
 
-Reasoning models (``gpt-5``, ``gpt-5-mini``, ``gpt-5-nano``, ``o1``, ``o3``,
+Reasoning models (the ``gpt-6`` and ``gpt-5`` families, ``o1``, ``o3``,
 ``o4*``, and ``gpt-5-codex``) REJECT the following sampling parameters when
 called through Chat Completions: ``temperature``, ``top_p``, ``presence_penalty``,
 ``frequency_penalty``, ``logprobs``. The OpenAI API returns HTTP 400 with
@@ -49,10 +51,13 @@ from .errors import ProviderCallError, ProviderConfigError
 # snapshots (e.g. ``gpt-5-mini-2025-08-07``) and Azure deployments named after
 # the base model work too. ``gpt-5-chat-latest`` is intentionally EXCLUDED --
 # it is the non-reasoning GPT-5 variant and DOES accept temperature/top_p.
+# gpt-6 (Sol / Astra / Terra / Luna, and dated snapshots) is a reasoning
+# family too; ``gpt-6-chat*`` is excluded to match the gpt-5 carve-out.
 _REASONING_MODEL_RE = re.compile(
     r"^(?:"
     r"o1|o3|o4"                    # o-series reasoning models
     r"|gpt-5(?!-chat)"             # gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-codex, gpt-5.x
+    r"|gpt-6(?!-chat)"             # gpt-6 family: gpt-6.2-sol, gpt-6.1-terra, gpt-6-luna, ...
     r")",
     re.IGNORECASE,
 )
@@ -61,9 +66,9 @@ _REASONING_MODEL_RE = re.compile(
 def is_reasoning_model(model: str | None) -> bool:
     """Return True if the given OpenAI model rejects sampling params.
 
-    Reasoning models (gpt-5 family sans ``gpt-5-chat*``, plus o1/o3/o4) only
-    support the default ``temperature=1`` / ``top_p=1``. Everything else on
-    Chat Completions is fine to pass.
+    Reasoning models (gpt-6 and gpt-5 families sans ``*-chat*``, plus
+    o1/o3/o4) only support the default ``temperature=1`` / ``top_p=1``.
+    Everything else on Chat Completions is fine to pass.
     """
     if not model:
         return False
@@ -73,8 +78,8 @@ def is_reasoning_model(model: str | None) -> bool:
 @dataclass(frozen=True)
 class OpenAIConfig:
     api_key: str | None = None
-    hard_model: str = "gpt-5.6-sol"
-    light_model: str = "gpt-5.6-sol"
+    hard_model: str = "gpt-6.2-sol"
+    light_model: str = "gpt-6.2-sol"
 
     # Per-tier reasoning effort. With both tiers on the same model this is
     # what actually distinguishes them, so it is not optional bookkeeping.
@@ -84,8 +89,8 @@ class OpenAIConfig:
     hard_reasoning_effort: str = "high"
     light_reasoning_effort: str = "medium"
 
-    # Reasoning models (gpt-5, o1/o3/o4, gpt-5-codex, ...) spend tokens on
-    # invisible "reasoning" output BEFORE they emit the final answer.
+    # Reasoning models (gpt-6, gpt-5, o1/o3/o4, gpt-5-codex, ...) spend tokens
+    # on invisible "reasoning" output BEFORE they emit the final answer.
     # ``max_completion_tokens`` caps the TOTAL of reasoning + visible
     # output, so a low cap silently truncates large structured outputs
     # (e.g. a MechanicPlan for a 945-line BuildSpec).
@@ -99,7 +104,7 @@ class OpenAIConfig:
 
     # Hard upper bound on the auto-retry doubling logic in
     # ``OpenAIClient._call_with_length_retry``. 128K is exactly
-    # ``gpt-5.6-sol``'s documented max output, so the ceiling guards against
+    # ``gpt-6.2-sol``'s documented max output, so the ceiling guards against
     # runaway costs and matches the model's hard limit.
     max_tokens_ceiling: int = 128_000
 
@@ -130,8 +135,8 @@ class OpenAIConfig:
     def from_env(cls) -> "OpenAIConfig":
         return cls(
             api_key=os.environ.get("OPENAI_API_KEY"),
-            hard_model=os.environ.get("OPENAI_HARD_MODEL", "gpt-5.6-sol"),
-            light_model=os.environ.get("OPENAI_LIGHT_MODEL", "gpt-5.6-sol"),
+            hard_model=os.environ.get("OPENAI_HARD_MODEL", "gpt-6.2-sol"),
+            light_model=os.environ.get("OPENAI_LIGHT_MODEL", "gpt-6.2-sol"),
             hard_reasoning_effort=os.environ.get(
                 "OPENAI_HARD_REASONING_EFFORT", "high"
             ),
@@ -199,7 +204,7 @@ class OpenAIClient:
         Caller is expected to re-validate the returned ``data`` against a
         Pydantic model, which catches any drift in practice.
 
-        ``reasoning_effort`` (on gpt-5.6: ``none`` | ``low`` | ``medium`` |
+        ``reasoning_effort`` (on gpt-6.2 Sol: ``low`` | ``medium`` |
         ``high`` | ``xhigh`` | ``max``) is passed through only for reasoning
         models that accept it. A lower effort dramatically cuts wall-clock on
         mapping-style tasks (where the model does not need deep
@@ -222,7 +227,7 @@ class OpenAIClient:
             ],
             "response_format": {"type": "json_object"},
         }
-        # Reasoning models (gpt-5 family + o-series) reject sampling params.
+        # Reasoning models (gpt-6 / gpt-5 families + o-series) reject sampling params.
         # Only pass temperature when the target model supports it.
         if not is_reasoning_model(used_model):
             kwargs["temperature"] = temperature
@@ -365,8 +370,8 @@ class OpenAIClient:
         """Call ``client.chat.completions.create`` with automatic retry on
         ``finish_reason='length'``.
 
-        Reasoning models (gpt-5 family, o-series) spend tokens on hidden
-        reasoning output BEFORE emitting visible text. When the
+        Reasoning models (gpt-6 / gpt-5 families, o-series) spend tokens on
+        hidden reasoning output BEFORE emitting visible text. When the
         ``max_completion_tokens`` cap is hit by the combined reasoning +
         output budget, the response comes back with ``finish_reason=
         'length'`` and (usually) empty visible text. The legacy behaviour
@@ -375,7 +380,7 @@ class OpenAIClient:
 
         The new behaviour: on truncation we DOUBLE the cap and retry, up
         to ``OpenAIConfig.max_tokens_ceiling`` (default 128K, the
-        per-call max for ``gpt-5``). If the ceiling itself truncates,
+        per-call max for ``gpt-6.2-sol``). If the ceiling itself truncates,
         we raise a clear error that points the user at
         ``OPENAI_MAX_TOKENS`` / ``OpenAIConfig.max_tokens`` and the
         schema-complexity knob.
@@ -412,7 +417,7 @@ class OpenAIClient:
                     "ceiling). Raise OpenAIConfig.max_tokens_ceiling or "
                     "OPENAI_MAX_TOKENS_CEILING above "
                     f"{ceiling}, raise OPENAI_MAX_TOKENS, or simplify "
-                    "the prompt / schema. Reasoning models like gpt-5 "
+                    "the prompt / schema. Reasoning models like gpt-6.2-sol "
                     "spend reasoning tokens from this budget BEFORE "
                     "emitting visible output, which is why even a "
                     "large cap can run out on a complex schema."

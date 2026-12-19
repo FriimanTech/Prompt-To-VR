@@ -187,7 +187,7 @@ class CodegenAgentError(RuntimeError):
 def run_codegen_agent(
     inp: CodegenAgentInput,
     *,
-    model: str = "gpt-5.6-sol",
+    model: str = "gpt-6.2-sol",
     reasoning_effort: str = "high",
     verbosity: str = "medium",
     request_timeout_seconds: float = 1800.0,
@@ -210,8 +210,8 @@ def run_codegen_agent(
         ``reasoning.effort`` for the run. This MUST be passed explicitly
         (see :func:`_default_sdk_runner`) -- leaving the Agent without
         model settings lets the SDK infer them from the model name, and
-        for ``gpt-5.6-sol`` it infers ``none``, i.e. no reasoning at all
-        on the hardest C++ generation in the pipeline.
+        for ``gpt-6.2-sol`` (unrecognised by the installed SDK) it supplies
+        no reasoning at all on the hardest C++ generation in the pipeline.
     verbosity:
         ``text.verbosity`` for the run.
     request_timeout_seconds:
@@ -317,10 +317,12 @@ def _default_sdk_runner(
         #           get_default_model_settings():
         #       self.model_settings = _initial_model_settings_for_model(self.model)
         #
-        # Its table maps ``gpt-5`` to effort ``low`` but ``gpt-5.6-sol`` to
-        # ``none``. This stage used to pass nothing, so the model rename
-        # alone would have silently stripped reasoning from the C++
-        # generation that has to compile against the engine API first try.
+        # Its table maps ``gpt-5`` to effort ``low`` and ``gpt-5.6-sol`` to
+        # ``none``, and for a model it does not recognise -- such as
+        # ``gpt-6.2-sol`` -- it supplies no reasoning at all. This stage used
+        # to pass nothing, so the model rename alone would have silently
+        # stripped reasoning from the C++ generation that has to compile
+        # against the engine API first try.
         model_settings=ModelSettings(
             reasoning=Reasoning(effort=reasoning_effort),
             verbosity=verbosity,

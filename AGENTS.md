@@ -152,7 +152,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    (`claude-opus-4-7`). Use `claude-sonnet-4-6` for lighter work. If Claude
    is unavailable (missing key or API error) the pipeline transparently
    falls back to OpenAI via the shared `LlmClient`
-   (both tiers `gpt-5.6-sol`, separated by reasoning effort).
+   (both tiers `gpt-6.2-sol`, separated by reasoning effort).
 8. Tripo image-to-3D calls MUST enable textured, PBR output with image-aligned
    textures (`texture=True`, `pbr=True`, `texture_alignment="original_image"`)
    and MUST target the **V3** API; V2 is retired 2026-11-01. The same holds
@@ -222,7 +222,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    entries and a deterministic reconcile drops any that survive, naming them
    — unless dropping would empty the manifest, which is the worse failure.
 2a. Prompt + BuildSpec + AssetManifest → **InteractionDesign**
-   (`interaction_design`, OpenAI Agents SDK agent, `gpt-5.6-sol` @ reasoning
+   (`interaction_design`, OpenAI Agents SDK agent, `gpt-6.2-sol` @ reasoning
    `high`, `WebSearchTool`): how every object is used -- `usage`, who wields
    it, its `hold` profile (one_hand / two_hand_line / two_hand_wrap /
    forearm_strap, aim-aligned or not), the `sockets` its mesh needs (each a
@@ -242,7 +242,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    thrown explosives; a held or thrown item is never under
    `vr_min_handheld_size_m` (12 cm). See `docs/interactions.md`.
 2b. Prompt + BuildSpec + AssetManifest → **NpcPlan** (`npc_plan`, OpenAI
-   Agents SDK agent, `gpt-5.6-sol` @ reasoning `high`, no tools). Decides per character: role,
+   Agents SDK agent, `gpt-6.2-sol` @ reasoning `high`, no tools). Decides per character: role,
    faction and who it fights, `movement_style`, behaviours, and which
    animation intents those behaviours actually use. Runs BEFORE rigging
    because "does this thing need animation at all" is the most expensive
@@ -268,7 +268,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    is required to declare them. "They all respawn once all are dead" is
    `waves` with `repeat: true`.
 2c. Prompt + BuildSpec + NpcPlan + AssetManifest → **GameDesign**
-   (`game_design`, OpenAI Agents SDK agent, `gpt-5.6-sol` @ reasoning
+   (`game_design`, OpenAI Agents SDK agent, `gpt-6.2-sol` @ reasoning
    `high`, no tools): the rules of the loop -- experience kind, player
    health, lives, what happens on a lost life, objectives, victory / failure,
    end screens and their buttons, pause menu, reset policy, HUD -- each
@@ -283,7 +283,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    (`builtin.ui_panel` + `builtin.game_flow` + `builtin.game_hud`) and fails
    if the loop cannot complete in that scene. See `docs/game-flow.md`.
 3. AssetManifest + BuildSpec + NpcPlan → **MechanicPlan** (OpenAI Agents SDK agent,
-   `gpt-5.6-sol` @ reasoning `high`, no tools). Each mechanic is classified `builtin`,
+   `gpt-6.2-sol` @ reasoning `high`, no tools). Each mechanic is classified `builtin`,
    `builtin+config`, `builtin+config_code_edit` (copy a built-in's source and
    edit it into a NEW generated mechanic — never replaces the built-in), or
    `generate`. The agent also assigns a controller `binding`
@@ -305,7 +305,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    displays onto `builtin.world_display`, and adds `press_button` /
    `destructible` items from the design.
 4. All above → **SceneSpec**, one per scene (OpenAI Agents SDK agent,
-   `gpt-5.6-sol` @ reasoning `medium`, no tools) with a deterministic validate-and-repair loop
+   `gpt-6.2-sol` @ reasoning `medium`, no tools) with a deterministic validate-and-repair loop
    (asset coverage, environment presence, valid mechanic-binding ids);
    problems are fed back into the same agent session up to
    `scene_spec_max_repair_rounds`. Scenes fan out across
@@ -444,7 +444,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    them.
 8. **World generation** (runs BEFORE code generation, so gameplay code can
    use the ids the world actually declared): a world-architect agent per
-   scene (OpenAI Agents SDK, `gpt-5.6-sol` @ reasoning `high`,
+   scene (OpenAI Agents SDK, `gpt-6.2-sol` @ reasoning `high`,
    `WebSearchTool`) writes `IWorldBuilder` C++ in
    `engine/generated/world/<project_id>/`, compiled + run offline in
    `ptv_worldgen` under a compile-and-repair loop → `world.scene.json`
@@ -459,7 +459,7 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    plan spawns groups in, and claims its layout requirements
    (`w.satisfies`); a contract check sends missing or unsupported anchors
    back into the repair loop. See `docs/placement.md`.
-8b. CodeTasks from MechanicPlan → OpenAI Agents SDK (`gpt-5.6-sol` @ `high`)
+8b. CodeTasks from MechanicPlan → OpenAI Agents SDK (`gpt-6.2-sol` @ `high`)
    → C++ files (`.cpp` + optional `.h`/`.hpp` headers) in
    `engine/generated/{mechanics,ai,dialogue}/`. After all tasks are
    written, a **compile-verify + repair loop** builds the
@@ -631,14 +631,15 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
 - Claude: `claude-opus-4-7` (hard), `claude-sonnet-4-6` (light). Structured
   outputs via `output_config.format = {type: "json_schema", schema: ...}`.
   Strict tool use via `strict: true`. No beta headers required.
-- OpenAI: **every** OpenAI call in the pipeline runs `gpt-5.6-sol`
+- OpenAI: **every** OpenAI call in the pipeline runs `gpt-6.2-sol`
   (~1.05M context, 128K max output). What varies per stage is
-  `reasoning.effort`, which 5.6 accepts as
-  `none | low | medium (default) | high | xhigh | max`. `minimal` was valid
-  on gpt-5 and is GONE in 5.6, so `Settings` rejects it at startup rather
-  than letting it 400 mid-run.
+  `reasoning.effort`, which gpt-6.2 Sol accepts as
+  `low | medium (default) | high | xhigh | max`. `none` (valid on
+  gpt-5.6-sol and the cheaper gpt-6 Terra/Luna tiers) is NOT offered on Sol,
+  and `minimal` was dropped after gpt-5, so `Settings` rejects either at
+  startup rather than letting it 400 mid-run.
   - ChatGPT fallback (Chat Completions, no tools, via `LlmClient`): both
-    tiers are `gpt-5.6-sol` and are told apart by effort — `high` for the
+    tiers are `gpt-6.2-sol` and are told apart by effort — `high` for the
     Opus-equivalent path (build_spec), `medium` for the Sonnet-equivalent
     one (asset_manifest, the call that decides which assets spend Tripo
     credits on rigging and animation). Structured outputs via JSON mode
@@ -648,12 +649,13 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
     `high`, `scene_spec` at `medium`, `world_generation` at `high`,
     `code_generation` at `high`. Codegen's effort **must** stay explicit:
     `Agent.__post_init__` back-fills `model_settings` from the model NAME
-    when none is passed, and it infers `none` for `gpt-5.6-sol`, which
-    would silently strip reasoning from the hardest C++ in the pipeline.
+    when none is passed, and it supplies no reasoning for `gpt-6.2-sol`
+    (unrecognised by the installed SDK), which would silently strip
+    reasoning from the hardest C++ in the pipeline.
   - The tool-carrying stages (`world_generation`, `code_generation`) must
-    stay on the Responses API: on 5.6, reasoning combined with function
-    tools is Responses-only — Chat Completions allows tools at effort
-    `none` only.
+    stay on the Responses API: on gpt-6.2 Sol, reasoning combined with
+    function tools is Responses-only — Chat Completions allows tools at
+    effort `none` only.
 - Google GenAI: Python package `google-genai`. Reference images use
   `gemini-3.1-flash-image` with `generate_content` and
   `response_modalities=["IMAGE"]` (Imagen 4 endpoints discontinued

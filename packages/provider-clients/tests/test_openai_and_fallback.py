@@ -380,13 +380,14 @@ def _llm(
     o_sdk = _FakeOpenAISdk(openai_text)
     a = AnthropicClient(AnthropicConfig(api_key=claude_key, hard_model="claude-opus-4-7", light_model="claude-sonnet-4-6"))
     a._sdk = a_sdk
-    # The shipped configuration: BOTH tiers on gpt-5.6-sol, told apart by
-    # reasoning effort rather than by model name.
+    # The shipped configuration: BOTH tiers on gpt-6.2-sol, told apart by
+    # reasoning effort rather than by model name. (The model string is
+    # what the client sends; the installed SDK stubs need not list it.)
     o = OpenAIClient(
         OpenAIConfig(
             api_key=openai_key,
-            hard_model="gpt-5.6-sol",
-            light_model="gpt-5.6-sol",
+            hard_model="gpt-6.2-sol",
+            light_model="gpt-6.2-sol",
             hard_reasoning_effort="high",
             light_reasoning_effort="medium",
         )
@@ -408,7 +409,7 @@ def test_llm_falls_back_to_openai_when_claude_key_missing():
     llm, a_sdk, _ = _llm(claude_key=None, openai_text='{"answer": "gpt"}')
     r = llm.generate_json(prompt="x", schema={"type": "object"})
     assert r.data == {"answer": "gpt"}
-    assert r.model == "gpt-5.6-sol"
+    assert r.model == "gpt-6.2-sol"
     # Anthropic was never hit because the config check short-circuits.
     assert a_sdk.calls == 0
 
@@ -426,7 +427,7 @@ def test_llm_falls_back_when_claude_sdk_raises_auth_error():
     )
     r = llm.generate_json(prompt="x", schema={"type": "object"})
     assert r.data == {"answer": "gpt"}
-    assert r.model == "gpt-5.6-sol"
+    assert r.model == "gpt-6.2-sol"
     # Anthropic WAS invoked once, then the exception was converted into a
     # ProviderCallError, caught by LlmClient, and retried on OpenAI.
     assert a_sdk.calls == 1
@@ -452,7 +453,7 @@ def test_llm_translates_light_tier_on_fallback():
         model=llm.anthropic.config.light_model,  # "claude-sonnet-4-6"
     )
     kw = o_sdk.last_instance.chat.completions.last_kwargs
-    assert kw["model"] == "gpt-5.6-sol"
+    assert kw["model"] == "gpt-6.2-sol"
     assert kw["reasoning_effort"] == "medium"
 
 
@@ -464,7 +465,7 @@ def test_llm_translates_hard_tier_on_fallback():
         model=llm.anthropic.config.hard_model,  # "claude-opus-4-7"
     )
     kw = o_sdk.last_instance.chat.completions.last_kwargs
-    assert kw["model"] == "gpt-5.6-sol"
+    assert kw["model"] == "gpt-6.2-sol"
     assert kw["reasoning_effort"] == "high"
 
 
@@ -480,7 +481,7 @@ def test_llm_sends_hard_effort_when_no_model_was_requested():
 def test_llm_generate_code_fallback_path():
     llm, _, o_sdk = _llm(claude_key=None, openai_text="// plain code")
     r = llm.generate_code(prompt="write", model=llm.anthropic.config.light_model)
-    assert r.model == "gpt-5.6-sol"
+    assert r.model == "gpt-6.2-sol"
     assert r.raw_text == "// plain code"
     kw = o_sdk.last_instance.chat.completions.last_kwargs
     # generate_code does NOT constrain response_format.
@@ -525,13 +526,15 @@ def test_openai_max_tokens_falls_back_when_env_garbage(monkeypatch):
 
 def test_openai_defaults_are_sol_on_both_tiers():
     cfg = OpenAIConfig()
-    assert cfg.hard_model == "gpt-5.6-sol"
-    assert cfg.light_model == "gpt-5.6-sol"
+    assert cfg.hard_model == "gpt-6.2-sol"
+    assert cfg.light_model == "gpt-6.2-sol"
     assert cfg.hard_reasoning_effort == "high"
     assert cfg.light_reasoning_effort == "medium"
-    # 128K is gpt-5.6-sol's documented max output, so the auto-retry
+    # 128K is gpt-6.2-sol's documented max output, so the auto-retry
     # ceiling must not promise more than the model can deliver.
     assert cfg.max_tokens_ceiling == 128_000
+    # Sol dropped the 'none' effort that gpt-5.6-sol accepted.
+    assert cfg.hard_reasoning_effort != "none"
 
 
 def test_openai_reasoning_effort_loaded_from_env(monkeypatch):
@@ -545,9 +548,15 @@ def test_openai_reasoning_effort_loaded_from_env(monkeypatch):
 def test_sol_is_detected_as_a_reasoning_model():
     """If this regressed, the client would send ``temperature`` (a 400 on
     Sol) and would stop sending ``reasoning_effort`` entirely."""
+    assert is_reasoning_model("gpt-6.2-sol")
+    assert is_reasoning_model("gpt-6-luna")
+    assert is_reasoning_model("gpt-6.2-sol-2026-09-01")
+    assert is_reasoning_model("gpt-6.1-terra")
+    # The whole gpt-5 family stays detected after the gpt-6 addition.
     assert is_reasoning_model("gpt-5.6-sol")
-    assert is_reasoning_model("gpt-5.6-luna")
-    assert is_reasoning_model("gpt-5.6-sol-2026-09-01")
+    # ...but the non-reasoning chat variants are still excluded.
+    assert not is_reasoning_model("gpt-6-chat-latest")
+    assert not is_reasoning_model("gpt-5-chat-latest")
 
 
 def test_anthropic_max_tokens_loaded_from_env(monkeypatch):
@@ -573,8 +582,8 @@ def test_build_default_llm_client_propagates_max_tokens():
         openai_api_key="sk-test",
         claude_hard_model="claude-opus-4-7",
         claude_light_model="claude-sonnet-4-6",
-        openai_hard_model="gpt-5.6-sol",
-        openai_light_model="gpt-5.6-sol",
+        openai_hard_model="gpt-6.2-sol",
+        openai_light_model="gpt-6.2-sol",
         claude_max_tokens=50_000,
         openai_max_tokens=70_000,
         openai_max_tokens_ceiling=110_000,
@@ -594,15 +603,15 @@ def test_build_default_llm_client_propagates_reasoning_effort():
         openai_api_key="sk-test",
         claude_hard_model="claude-opus-4-7",
         claude_light_model="claude-sonnet-4-6",
-        openai_hard_model="gpt-5.6-sol",
-        openai_light_model="gpt-5.6-sol",
+        openai_hard_model="gpt-6.2-sol",
+        openai_light_model="gpt-6.2-sol",
         openai_hard_reasoning_effort="xhigh",
         openai_light_reasoning_effort="low",
     )
     assert client.openai.config.hard_reasoning_effort == "xhigh"
     assert client.openai.config.light_reasoning_effort == "low"
-    assert client._openai_tier_for("claude-opus-4-7") == ("gpt-5.6-sol", "xhigh")
-    assert client._openai_tier_for("claude-sonnet-4-6") == ("gpt-5.6-sol", "low")
+    assert client._openai_tier_for("claude-opus-4-7") == ("gpt-6.2-sol", "xhigh")
+    assert client._openai_tier_for("claude-sonnet-4-6") == ("gpt-6.2-sol", "low")
 
 
 def test_build_default_llm_client_keeps_dataclass_defaults_when_unset():
@@ -615,8 +624,8 @@ def test_build_default_llm_client_keeps_dataclass_defaults_when_unset():
         openai_api_key="sk-test",
         claude_hard_model="claude-opus-4-7",
         claude_light_model="claude-sonnet-4-6",
-        openai_hard_model="gpt-5.6-sol",
-        openai_light_model="gpt-5.6-sol",
+        openai_hard_model="gpt-6.2-sol",
+        openai_light_model="gpt-6.2-sol",
     )
     assert client.anthropic.config.max_tokens == AnthropicConfig().max_tokens
     assert client.openai.config.max_tokens == OpenAIConfig().max_tokens

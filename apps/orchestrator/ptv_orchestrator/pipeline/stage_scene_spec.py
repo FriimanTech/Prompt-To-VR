@@ -63,7 +63,7 @@ What this module does
    ``assets/<asset_id>.glb`` path is computed once so the LLM cannot
    invent a wrong path that would later fail GLB normalization.
 
-Each scene is composed by an OpenAI Agents SDK agent (``gpt-5.6-sol``, NO
+Each scene is composed by an OpenAI Agents SDK agent (``gpt-6.2-sol``, NO
 tools) via :class:`SceneSpecComposer`, mirroring the mechanic_plan and
 world stages. After each compose the stage runs a deterministic
 :func:`_validate_scene_semantics` check (asset coverage, environment
@@ -185,7 +185,7 @@ def run_with_composer_factory(
     """Compose one SceneSpec per BuildSpec scene, in parallel.
 
     Each scene is composed by its own OpenAI Agents SDK agent
-    (``gpt-5.6-sol``, no tools) with a validate-and-repair loop.
+    (``gpt-6.2-sol``, no tools) with a validate-and-repair loop.
     ``composer_factory`` lets tests inject a fake composer without
     touching the SDK or the network.
 

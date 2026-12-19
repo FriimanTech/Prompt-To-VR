@@ -52,7 +52,7 @@ Effects of each value are in [`docs/quest-optimization.md`](../../../quest-optim
 
 ### Models, providers and effort
 
-At most **one** structured-output call through `LlmClient`, passing `model=claude_light_model` (`claude-sonnet-4-6`); the OpenAI fallback is the light tier, `gpt-5.6-sol` at `openai_light_reasoning_effort` = `medium`. No call at all when the keyword gate finds no optimization wording.
+At most **one** structured-output call through `LlmClient`, passing `model=claude_light_model` (`claude-sonnet-4-6`); the OpenAI fallback is the light tier, `gpt-6.2-sol` at `openai_light_reasoning_effort` = `medium`. No call at all when the keyword gate finds no optimization wording.
 
 ### Failure behavior
 
@@ -98,7 +98,7 @@ This stage **never blocks the pipeline**. If the model call fails, it emits a wa
 
 ### Settings
 
-No stage-specific settings. It uses `claude_light_model` (`CLAUDE_LIGHT_MODEL`, default `claude-sonnet-4-6`) and the shared fallback settings `openai_light_model` (`gpt-5.6-sol`) / `openai_light_reasoning_effort` (`medium`).
+No stage-specific settings. It uses `claude_light_model` (`CLAUDE_LIGHT_MODEL`, default `claude-sonnet-4-6`) and the shared fallback settings `openai_light_model` (`gpt-6.2-sol`) / `openai_light_reasoning_effort` (`medium`).
 
 ### Quest-specific notes
 
