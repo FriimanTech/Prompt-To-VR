@@ -20,6 +20,8 @@ The **asset contract stage** writes one record per asset with:
 
 Code-generation agents never see a mesh; they write `ctx.sockets->socket_world(self, "muzzle")` and need the socket **names** in context. The scene compiler needs exact numbers behind those names, and needs to know how to stand and face every character: Tripo rigs stand on their origin and face +X, Uthana rigs are hips-centred and face +Z, and the engine faces −Z. Measuring once here replaces per-provider guesses that left NPCs floating or walking sideways.
 
+**Why model frames live here, in plain words.** Sockets answer "where on this gun is the grip, and where does the bullet come out". The model frame answers the same kind of question for a character: "where are its feet, how tall is it, and which way is it facing". Every provider builds characters differently, so without measuring, a character can float, sink into the floor, or walk sideways. `scene_compile` turns the frame into the character's scale, how far its feet sit below its centre, and how much to turn it so it faces forward; the player's body capsule also takes its thickness from it. Both questions are "what do later stages need to know about this finished model's shape", and this stage runs after all rigging and animation are done and before any game code is written, so both are answered here.
+
 ### Inputs (what enters)
 
 | Input | Location |
@@ -52,7 +54,9 @@ None. Deterministic; the only external piece is the `ptv_glb_sockets` C++ tool (
 
 - a GLB `asset_normalization.json` vouched for is not on disk (`status: missing`);
 - an asset with explicit `socket_hints` failed geometric derivation (`status: failed`);
-- a rigged asset's model frame could not be measured (for example arm joints but no foot/toe joint).
+- a rigged asset's model frame could not be measured (for example arm joints but no foot/toe joint, or a GLB with no mesh at all).
+
+The error lists **model frame** failures and **socket** failures separately. A frame failure names the GLB it measured; when that file has no mesh or sits in `uthana_motions/` (an animation-only clip, not the character), the message says to resume from `uthana_animation` (Uthana characters) or `asset_animation` (Tripo characters), because re-running this stage alone cannot fix it. The "paths are relative to the repo root / `ptv_glb_sockets`" hint is shown only for socket and missing-file failures.
 
 Failures on hint-less assets, and unrigged frames that fail, are recorded but tolerated. Not finding or building `ptv_glb_sockets` raises `RuntimeError`.
 
@@ -80,7 +84,7 @@ From the skinned bind pose (≤20,000 sampled vertices) and joint world position
 - **forward** = up × the shoulder line (`upper_arm` or `shoulder` joints), confirmed by the foot → toe direction; if they disagree the toes win (mirrored side names) with a warning; with no skeleton, the manifest `forward_hint` (`+x`, `-x`, `+z`, `-z`), else `+z` with a warning; snapped to an axis within 12°;
 - `yaw_offset_rad`, `forward_snapped`, `method` (`shoulders`, `shoulders+toes`, `toes`, `hint`, `default`), `status` (`measured` / `hint` / `default` / `failed`), `biped`, `t_posed`, `warnings`, `units: "glb"`.
 
-A rigged mesh with arm joints but no foot/toe joint raises `ModelFrameError` (blocking). A non-biped rig without feet uses the mesh minimum with a warning.
+A rigged mesh with arm joints but no foot/toe joint raises `ModelFrameError` (blocking), and so does a GLB with no mesh node ("has no mesh to measure; it looks like an animation-only clip"). A non-biped rig without feet uses the mesh minimum with a warning.
 
 ### Unit space
 

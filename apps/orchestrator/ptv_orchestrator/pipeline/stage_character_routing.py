@@ -217,8 +217,8 @@ def _load_npc_plan(ctx: PipelineContext) -> NpcPlan:
 
 def _live_styles(ctx: PipelineContext) -> list[str]:
     try:
-        from ptv_providers import UthanaClient
-        styles = UthanaClient(ctx.settings.uthana_api_key).list_locomotion_styles()
+        from .uthana.motion_library import client_from_settings
+        styles = client_from_settings(ctx.settings).list_locomotion_styles()
     except Exception as exc:  # noqa: BLE001 - the fallback list is fine
         ctx.emit(_STAGE, "warning", f"locomotion style query failed ({exc}); using the cached list")
         return list(UTHANA_STYLES_FALLBACK)

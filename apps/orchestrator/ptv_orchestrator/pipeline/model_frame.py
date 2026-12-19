@@ -116,6 +116,12 @@ def measure(glb_path: Path, *, rigged: bool, forward_hint: Optional[str] = None)
     glb = Glb.load(glb_path)
     warnings: list[str] = []
 
+    if not glb.mesh_nodes():
+        # Otherwise this surfaces as gltf_io's bare "no vertices to bound".
+        raise ModelFrameError(
+            f"{glb_path.name} has no mesh to measure; it looks like an"
+            " animation-only clip, not the character"
+        )
     points = skinned_bind_positions(glb, max_vertices=_MAX_SAMPLED_VERTICES)
     lo, hi = aabb(points)
     raw_lo, raw_hi = raw_position_bounds(glb)

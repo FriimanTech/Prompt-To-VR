@@ -178,7 +178,8 @@ def run(ctx: PipelineContext) -> StageResult:
     # degraded build, it is a build where every mechanic that fires from a
     # muzzle silently does nothing -- and the only place that used to surface
     # was scene_compile, six stages later.
-    blocking = _blocking_failures(report, hints_by_id)
+    frames, sockets = _blocking_failures(report, hints_by_id)
+    blocking = frames + sockets
     if blocking:
         ctx.store.record_stage(
             state,
@@ -188,13 +189,7 @@ def run(ctx: PipelineContext) -> StageResult:
             artifacts=[rel],
         )
         ctx.emit(_STAGE, "failed", blocking[0])
-        raise AssetContractError(
-            "could not derive sockets that gameplay depends on:\n"
-            + "\n".join(f"  - {b}" for b in blocking)
-            + "\n\nasset_normalization.json records GLB paths relative to the"
-            " repo root; check that those files exist and that"
-            " ptv_glb_sockets can read them."
-        )
+        raise AssetContractError(_contract_error_text(frames, sockets))
 
     ctx.store.record_stage(
         state,
@@ -291,11 +286,12 @@ def _from_generated(gen: dict[str, Any], hints: list[str], glb_path: Path) -> di
 def _blocking_failures(
     report: dict[str, dict[str, Any]],
     hints_by_id: dict[str, list[str]],
-) -> list[str]:
-    """Failures that must sink the stage rather than be reported as skips.
+) -> tuple[list[str], list[str]]:
+    """Failures that must sink the stage, as ``(frame, socket)`` lists.
 
-    Two kinds:
-
+    * frame -- a rigged character whose model frame could not be measured
+      cannot be stood or faced at all (scene_compile refuses it). An unrigged
+      one degrades to drawing the mesh as authored, so it is not blocking.
     * ``missing`` -- ``asset_normalization`` said this asset had a good GLB and
       the file is not where it said it was. That is a broken workspace no
       matter what the asset is for, so it blocks unconditionally.
@@ -303,30 +299,66 @@ def _blocking_failures(
       carries ``socket_hints``, because that is gameplay stating in the
       manifest that it needs a named point on this mesh.
     """
-    out: list[str] = []
+    frames: list[str] = []
+    sockets: list[str] = []
     for asset_id in sorted(report):
         entry = report[asset_id]
         frame = entry.get("frame")
-        # A rigged character with no frame cannot be stood or faced at all
-        # (scene_compile refuses it). An unrigged one degrades to drawing
-        # the mesh as authored, so it is reported, not blocking.
         if (isinstance(frame, dict) and frame.get("status") == "failed"
                 and frame.get("rigged")):
-            out.append(
-                f"asset '{asset_id}': model frame could not be measured:"
-                f" {frame.get('reason') or 'no reason recorded'}"
-            )
+            frames.append(_frame_failure_text(asset_id, frame))
         status = entry.get("status")
         reason = entry.get("reason") or "no reason recorded"
         if status == "missing":
-            out.append(f"asset '{asset_id}': {reason}")
+            sockets.append(f"asset '{asset_id}': {reason}")
         elif status == "failed" and hints_by_id.get(asset_id):
             hints = hints_by_id[asset_id]
-            out.append(
+            sockets.append(
                 f"asset '{asset_id}' needs sockets {hints} but socket"
                 f" derivation failed: {reason}"
             )
-    return out
+    return frames, sockets
+
+
+def _frame_failure_text(asset_id: str, frame: dict[str, Any]) -> str:
+    """One line per failed frame: what failed, on which file, and -- when the
+    file is not the character at all -- which stage to resume from."""
+    source = str(frame.get("source_glb") or "")
+    reason = frame.get("reason") or "no reason recorded"
+    text = (
+        f"asset '{asset_id}': model frame could not be measured from"
+        f" {source or 'its GLB'}: {reason}"
+    )
+    wrong_file = (
+        "/uthana_motions/" in source.replace("\\", "/")
+        or "no mesh" in reason
+        or "no vertices" in reason
+    )
+    if wrong_file:
+        text += (
+            ". That file is not the character's model -- the character's"
+            " animation merge did not finish. Resume from uthana_animation"
+            " (Uthana characters) or asset_animation (Tripo characters)."
+        )
+    return text
+
+
+def _contract_error_text(frames: list[str], sockets: list[str]) -> str:
+    parts: list[str] = []
+    if frames:
+        parts.append(
+            "model frames that could not be measured (the engine cannot stand or"
+            " face these characters):\n" + "\n".join(f"  - {f}" for f in frames)
+        )
+    if sockets:
+        parts.append(
+            "sockets that gameplay depends on could not be derived:\n"
+            + "\n".join(f"  - {s}" for s in sockets)
+            + "\n\nasset_normalization.json records GLB paths relative to the"
+            " repo root; check that those files exist and that"
+            " ptv_glb_sockets can read them."
+        )
+    return "\n\n".join(parts)
 
 
 def _frame_for(

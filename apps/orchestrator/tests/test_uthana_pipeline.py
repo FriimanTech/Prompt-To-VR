@@ -41,8 +41,10 @@ from ptv_orchestrator.pipeline.uthana.motion_names import (
 )
 from ptv_orchestrator.settings import Settings
 from ptv_orchestrator.storage import ProjectStore
-from ptv_providers import CreatedCharacter, MotionRecord
+from ptv_providers import CreatedCharacter, MotionRecord, UthanaClientError
 from ptv_schemas import (
+    ProjectStage,
+    ProjectStatus,
     AnimationIntent,
     AssetEntry,
     AssetItem,
@@ -492,6 +494,11 @@ def test_full_uthana_flow_for_the_avatar(tmp_path):
     assert [c for c in client.calls[before:] if c[0] in ("create_locomotion", "download_motion")] == []
 
 
+def _latest_status(ctx, stage):
+    state = ctx.store.load_state(ctx.project_id)
+    return [r for r in state.stages if r.stage == stage][-1].status
+
+
 def test_completion_gate_blocks_the_merge(tmp_path):
     ctx, bus = _project(tmp_path, with_npc=False)
     _route_avatar_only(ctx)
@@ -503,9 +510,179 @@ def test_completion_gate_blocks_the_merge(tmp_path):
         raise RuntimeError("Uthana is down")
 
     client.create_locomotion = broken  # walk and run cannot be generated
-    stage_uthana_animation.run_with(ctx, client=client)
+    with pytest.raises(stage_uthana_animation.UthanaAnimationError):
+        stage_uthana_animation.run_with(ctx, client=client)
     assert not (ctx.project_dir / "assets" / "hero" / "model_animated.glb").exists()
     assert load_json(ctx.project_dir / "asset_animation.json")["hero"]["status"] == "incomplete"
+    # Failed, not succeeded: a plain Resume restarts at this stage.
+    assert _latest_status(ctx, ProjectStage.uthana_animation) == ProjectStatus.failed
+
+
+def _add_second_avatar_character(ctx, asset_id="hero2", character_id="cAvatar02"):
+    """A second Uthana character sharing the avatar's rig, plan and manifest
+    shape, so one run processes two characters."""
+    manifest = ctx.store.load_asset_manifest(ctx.project_id)
+    first = manifest.items[0]
+    manifest.items.append(first.model_copy(update={"id": asset_id, "name": "Hero Two"}))
+    ctx.store.save_asset_manifest(ctx.project_id, manifest)
+    src = ctx.project_dir / "assets" / first.id
+    dst = ctx.project_dir / "assets" / asset_id
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copy(src / "model_uthana_rigged.glb", dst / "model_uthana_rigged.glb")
+    plan_path = ctx.project_dir / "uthana_motion_plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    twin = json.loads(json.dumps(plan["characters"][0]))
+    twin["asset_id"] = asset_id
+    twin["character_id"] = character_id
+    plan["characters"].append(twin)
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+
+def test_one_missing_clip_fails_the_stage_and_resume_generates_only_it(tmp_path):
+    ctx, _ = _project(tmp_path, with_npc=False)
+    _route_avatar_only(ctx)
+    client = FakeUthana()
+    stage_uthana_rigging.run_with(ctx, client=client)
+    stage_uthana_motion_plan.run_with(ctx, client=client, agent=_motion_agent([]))
+    _add_second_avatar_character(ctx)
+
+    working_create = client.create_locomotion
+
+    def run_fails_for_hero2(character_id, *, strides, move_speed, style_id, travel_angle):
+        if character_id == "cAvatar02" and move_speed > 3.0:
+            raise RuntimeError("style rejected")  # permanent: no retry
+        return working_create(character_id, strides=strides, move_speed=move_speed,
+                              style_id=style_id, travel_angle=travel_angle)
+
+    client.create_locomotion = run_fails_for_hero2
+    # Different motion names per character so hero2 cannot reuse hero's clips.
+    plan_path = ctx.project_dir / "uthana_motion_plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    for m in plan["characters"][1]["motions"]:
+        if m["kind"] == "uthana_locomotion":
+            m["move_speed"] = round(m["move_speed"] + 0.1, 1)
+            m["motion_name"] = format_locomotion_name(
+                m["style_id"], m["strides"], m["move_speed"], 0)
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    with pytest.raises(stage_uthana_animation.UthanaAnimationError) as excinfo:
+        stage_uthana_animation.run_with(ctx, client=client, sleep=lambda s: None)
+    assert "hero2" in str(excinfo.value) and "run" in str(excinfo.value)
+    assert _latest_status(ctx, ProjectStage.uthana_animation) == ProjectStatus.failed
+
+    assets = ctx.project_dir / "assets"
+    # The other character in the same run still finished.
+    assert (assets / "hero" / "model_animated.glb").is_file()
+    assert not (assets / "hero2" / "model_animated.glb").exists()
+    ledger = load_json(ctx.project_dir / "uthana_animation.json")["hero2"]
+    assert ledger["status"] == "incomplete"
+    assert [m["key"] for m in ledger["missing"]] == ["run"]
+    assert "style rejected" in ledger["missing"][0]["error"]
+    assert set(ledger["motions"]) == {"idle", "walk"}
+
+    # Resume with Uthana healthy: idle and walk are reused, only run is made.
+    client.create_locomotion = working_create
+    before = len(client.calls)
+    stage_uthana_animation.run_with(ctx, client=client, sleep=lambda s: None)
+    after = client.calls[before:]
+    creates = [c for c in after if c[0] == "create_locomotion"]
+    assert len(creates) == 1 and creates[0][1] == "cAvatar02" and creates[0][3] > 3.0
+    played = [c for c in after if c[0] == "download_motion" and c[4] is True]
+    assert len(played) == 1 and played[0][1] == "cAvatar02"
+    assert (assets / "hero2" / "model_animated.glb").is_file()
+    anim = load_json(ctx.project_dir / "asset_animation.json")["hero2"]
+    assert anim["status"] == "animated" and set(anim["animations"]) == {"idle", "walk", "run"}
+    assert "missing" not in load_json(ctx.project_dir / "uthana_animation.json")["hero2"]
+    assert _latest_status(ctx, ProjectStage.uthana_animation) == ProjectStatus.succeeded
+
+
+# ---------------------------------------------------------------------------
+# Retries on the paid create_locomotion call
+# ---------------------------------------------------------------------------
+
+
+def _run_spec():
+    return UthanaMotionSpec(key="run", kind=MotionSource.uthana_locomotion, gait="run",
+                            style_id="neutral_non_gendered", strides=5, move_speed=4.1,
+                            motion_name="neutral_non_gendered-str5-ms4.1-deg0")
+
+
+def _resolver(client, sleeps):
+    cat = MotionCatalogue(client, limit=500)
+    cat.refresh()
+    return LocomotionResolver(client, cat, max_attempts=3, retry_base_s=5.0,
+                              sleep=sleeps.append)
+
+
+def test_transient_create_failure_is_retried_once_and_created_once():
+    client = FakeUthana()
+    working = client.create_locomotion
+    failures = {"left": 1}
+
+    def flaky(*a, **k):
+        if failures["left"]:
+            failures["left"] -= 1
+            client.calls.append(("create_locomotion_failed",))
+            raise UthanaClientError("connection reset by peer", transient=True, uncertain=True)
+        return working(*a, **k)
+
+    client.create_locomotion = flaky
+    sleeps: list[float] = []
+    got = _resolver(client, sleeps).resolve(_run_spec(), "cA")
+    assert got.source == "created"
+    assert len([c for c in client.calls if c[0] == "create_locomotion"]) == 1
+    assert len(sleeps) == 1
+    # The organisation was re-listed before resubmitting.
+    assert [c[0] for c in client.calls].count("list_motions") == 2
+
+
+def test_lost_reply_is_recovered_not_generated_twice():
+    """Uthana created the motion but the reply never arrived: the retry finds
+    it under Uthana's default name and renames it instead of paying again."""
+    client = FakeUthana()
+
+    def created_then_dropped(character_id, *, strides, move_speed, style_id, travel_angle):
+        client.calls.append(("create_locomotion", character_id))
+        client.motions.append(MotionRecord("mLost", "neutral_non_gendered-4.1-5steps-0deg"))
+        raise UthanaClientError("Uthana create_locomotion failed: ConnectionError",
+                                transient=True, uncertain=True)
+
+    client.create_locomotion = created_then_dropped
+    sleeps: list[float] = []
+    got = _resolver(client, sleeps).resolve(_run_spec(), "cA")
+    assert got.motion_id == "mLost" and got.source == "reused"
+    assert len([c for c in client.calls if c[0] == "create_locomotion"]) == 1
+    assert ("rename_motion", "mLost", "neutral_non_gendered-str5-ms4.1-deg0") in client.calls
+
+
+def test_permanent_create_failure_is_not_retried():
+    client = FakeUthana()
+
+    def rejected(*a, **k):
+        client.calls.append(("create_locomotion",))
+        raise UthanaClientError("Unknown style_id", transient=False)
+
+    client.create_locomotion = rejected
+    sleeps: list[float] = []
+    with pytest.raises(UthanaClientError):
+        _resolver(client, sleeps).resolve(_run_spec(), "cA")
+    assert len([c for c in client.calls if c[0] == "create_locomotion"]) == 1
+    assert sleeps == []
+
+
+def test_transient_failures_give_up_after_max_attempts():
+    client = FakeUthana()
+
+    def down(*a, **k):
+        client.calls.append(("create_locomotion",))
+        raise UthanaClientError("503 Service Unavailable", transient=True)
+
+    client.create_locomotion = down
+    sleeps: list[float] = []
+    with pytest.raises(UthanaClientError):
+        _resolver(client, sleeps).resolve(_run_spec(), "cA")
+    assert len([c for c in client.calls if c[0] == "create_locomotion"]) == 3
+    assert len(sleeps) == 2
 
 
 def test_missing_library_idle_fails_clearly(tmp_path):

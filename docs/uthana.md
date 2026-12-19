@@ -123,8 +123,21 @@ a Uthana character are recorded as `unmet` and use the NPC's
 ## Download and merge
 
 Every download uses `output_format="glb", no_mesh=True, in_place=True`. Files
-land in `assets/<id>/uthana_motions/`. Only when every motion of a character is
-present does the merge run (`pipeline/uthana/glb_merge.py`):
+land in `assets/<id>/uthana_motions/`. These per-motion clips have **no mesh**;
+they are working files, never the character itself, and they are not packaged
+into the APK.
+
+Every requested motion is required. Transient failures (dropped connection,
+`429`, server outage) are retried up to `UTHANA_MAX_ATTEMPTS` times; before a
+paid Generate Locomotion is resubmitted, the organisation is listed again and
+checked for the motion (canonical name, then Uthana's default name), so a lost
+reply is never billed twice. A motion still missing after that leaves its
+character unmerged, and once every character has been processed
+`uthana_animation` **fails** with `UthanaAnimationError` so the pipeline stops.
+Resume reuses every clip already on disk and generates only the missing ones.
+
+Only when every motion of a character is present does the merge run
+(`pipeline/uthana/glb_merge.py`):
 
 - **Copy:** samplers and their keyframe bytes are copied into the rigged GLB.
 - **Re-point:** each channel is re-pointed to the base node with the same name.

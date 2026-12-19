@@ -20,7 +20,8 @@ Several stages write GLBs beside each other (`model.glb`, `model_rigged.glb`, `m
 | Input | Location |
 |-------|----------|
 | AssetManifest | `asset_manifest.json` (`target_scale_meters`, `collision_shape`) |
-| GLB files | `assets/<id>/**/*.glb` |
+| GLB files | `assets/<id>/**/*.glb` (stage working files excluded) |
+| Rig ledgers | `uthana_rig.json`, `asset_rig.json` (readiness check) |
 | Animation report | `asset_animation.json` (Tripo and Uthana entries) |
 
 ### Outputs (what it produces)
@@ -45,7 +46,9 @@ None. Pure Python, deterministic, no network.
 
 ### Failure behavior
 
-Never fails. Bad or missing GLBs are recorded as `invalid` / `missing`; later stages decide whether that is fatal (for example `asset_contract` fails on a GLB this index vouched for that is not on disk).
+Bad or missing GLBs are recorded as `invalid` / `missing`; later stages decide whether that is fatal (for example `asset_contract` fails on a GLB this index vouched for that is not on disk). A GLB with no mesh is never `ok` or `warn_no_material`.
+
+The stage **fails** (`NormalizationContractError`, after writing the index) when the picked GLB contradicts the rig / animation ledgers (the readiness check below). The message names the asset and the stage to resume from.
 
 ---
 
@@ -53,11 +56,23 @@ Never fails. Bad or missing GLBs are recorded as `invalid` / `missing`; later st
 
 ### Primary GLB selection (`pick_primary_glb`)
 
-All `*.glb` under `assets/<id>/` (recursively) sorted by: name contains `animated` → `rigged` → `pbr` → `model` → alphabetical. So `model_animated.glb` beats `model_rigged.glb` / `model_uthana_rigged.glb`, which beat `model.glb`. Each stage writes beside its input rather than over it, so the order is what makes skeletons and clips reach the scene. `exclude_lods=True` (used by other stages, not here) skips `*_lod*` outputs of `asset_optimization`.
+All `*.glb` under `assets/<id>/` (recursively), **except stage working files** (`is_pipeline_working_file`: anything under `uthana_motions/`, `sockets/`, `visual_check/` or a dot-folder such as `.superseded/` / `.rig_download/`, and any `*.root.glb`), sorted by whole words of the file name: `animated` → `rigged` → `pbr` → `model` → alphabetical. So `model_animated.glb` beats `model_rigged.glb` / `model_uthana_rigged.glb`, which beat `model.glb`. The first candidate whose glTF JSON declares a mesh wins; an animation-only file is skipped. Each stage writes beside its input rather than over it, so the order is what makes skeletons and clips reach the scene. `exclude_lods=True` (used by other stages, not here) skips `*_lod*` outputs of `asset_optimization`. `stage_tripo_models._existing_glb` uses the same ranking (`ranked_glbs`).
+
+The working-file rule exists because of a real failure: a Uthana character's merge did not finish, and the old substring rule picked `uthana_motions/Idle_Animation._Used_for_all_Uthana_Animated_3D_Assets.glb` ("Animated" in its name, no mesh) as the character.
 
 ### Inspection (`_inspect_glb`)
 
-Reads the 12-byte header (magic `glTF`, declared length ≤ file size) and the first chunk, which must be JSON; parses it with `json` (no tinygltf / pygltflib). Valid with materials → `ok`; valid without → `warn_no_material`; anything else → `invalid` with a `reason`.
+Reads the 12-byte header (magic `glTF`, declared length ≤ file size) and the first chunk, which must be JSON; parses it with `json` (no tinygltf / pygltflib). No meshes → `invalid` ("GLB has no mesh"); valid with materials → `ok`; valid without → `warn_no_material`; anything else → `invalid` with a `reason`.
+
+### Readiness check (`readiness_problems`)
+
+After the index is written, each asset is checked against `asset_animation.json`, `uthana_rig.json` and `asset_rig.json`:
+
+- an `animated` entry must name the exact file that was picked (`animated_glb`);
+- a Uthana entry that is not `animated` (`incomplete` / `failed`) is a problem — `uthana_animation` already fails in that case, so this is a guard;
+- an asset a rig ledger calls `rigged` must resolve to a GLB with a skin and a mesh.
+
+Tripo entries that are not animated (for example animation switched off) are not problems. Any problem fails the stage with the resume stage named.
 
 ### Animation data (`_animation_clip_names`, `_animation_extras`)
 

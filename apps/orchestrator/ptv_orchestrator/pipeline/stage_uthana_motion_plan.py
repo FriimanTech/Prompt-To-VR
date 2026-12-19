@@ -25,7 +25,6 @@ import json
 import os
 from typing import Any, Optional
 
-from ptv_providers import UthanaClient
 from ptv_providers.animation_catalog import (
     RUN_SPEED_PER_M,
     UTHANA_MAX_MOVE_SPEED,
@@ -58,6 +57,7 @@ from .context import PipelineContext, StageResult
 from .prompts import UTHANA_MOTION_PLAN_SYSTEM
 from .structured_agent import AgentBrief, StructuredAgent, StructuredAgentError
 from .uthana.glb_measure import measure
+from .uthana.motion_library import client_from_settings
 from .uthana.motion_names import format_locomotion_name, round_speed
 
 _STAGE = ProjectStage.uthana_motion_plan
@@ -104,7 +104,7 @@ def run_with(
         return StageResult(stage=_STAGE, data=plan)
 
     if client is None:
-        client = UthanaClient(ctx.settings.uthana_api_key)
+        client = client_from_settings(ctx.settings)
 
     styles = _styles(ctx, client)
     idle_id = ctx.settings.uthana_idle_motion_id

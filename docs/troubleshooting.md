@@ -232,6 +232,36 @@ key is found (`.env` or the process environment). `.env.example` does not list
 `UTHANA_API_KEY=...` and restart `uvicorn`. Without it the player avatar gets
 no finger curls. See [`uthana.md`](uthana.md).
 
+## `uthana_animation` fails: "Uthana animation is incomplete"
+
+Every animation a character asked for must be generated and merged before the
+pipeline continues. This error means at least one could not be produced even
+after the automatic retries (`UTHANA_MAX_ATTEMPTS`, default 3, with growing
+waits). The message lists each character, the missing animation and Uthana's
+last error.
+
+- A dropped connection, rate limit (`job_limit_exceeded`) or Uthana outage:
+  wait a little, then click **Resume**. Resume restarts at `uthana_animation`,
+  reuses every animation already generated (no charge), and generates only the
+  missing ones. A request whose reply was lost is found in your Uthana
+  organisation and reused rather than generated again.
+- A permanent error (for example an unknown style id): it will fail the same
+  way on Resume. Read the error in `logs/uthana_animation.log`; to move the
+  character to Tripo instead, set `UTHANA_ENABLED=false` and resume from
+  `character_routing`.
+
+## `asset_contract` fails: "model frame could not be measured: no vertices to bound"
+
+Seen on projects run before the Uthana completion rule existed. A Uthana
+character's animation merge did not finish (one requested clip failed), and
+`asset_normalization` then picked one of its per-motion clips from
+`uthana_motions/` -- a file with no mesh -- as the character. Re-running
+`asset_contract` cannot fix that. Use **Resume from... `uthana_animation`**: it
+generates only the missing clip, merges the character, and normalization then
+picks `model_animated.glb`. Newer runs stop at `uthana_animation` (or at
+`asset_normalization`, which now refuses an unfinished Uthana character) with
+a message that names the missing clip.
+
 ## `socket_generation` fails: "could not build ptv_glb_views"
 
 The stage renders each held item with the `ptv_glb_views` tool and builds it on

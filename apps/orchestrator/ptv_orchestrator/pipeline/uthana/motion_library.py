@@ -21,10 +21,12 @@ retargeted onto the given character on Uthana's side.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional, Protocol
 
+from ptv_providers import backoff_seconds, classify_error
 from ptv_schemas import MotionSource, UthanaMotionSpec
 
 from .motion_names import (
@@ -39,6 +41,17 @@ from .motion_names import (
 SECONDS_PER_STRIDE_PAIR_ESTIMATE = 1.2
 
 LogFn = Callable[[str], None]
+
+
+def client_from_settings(settings: Any) -> Any:
+    """A ``UthanaClient`` configured with the orchestrator's retry settings."""
+    from ptv_providers import UthanaClient
+
+    return UthanaClient(
+        settings.uthana_api_key,
+        max_attempts=settings.uthana_max_attempts,
+        retry_base_s=settings.uthana_retry_base_seconds,
+    )
 
 
 @dataclass
@@ -133,23 +146,25 @@ class LocomotionResolver:
     max_generated_seconds: float = 600.0
     generated_seconds: float = 0.0
     log: Optional[LogFn] = None
+    #: Attempts at the paid ``create_locomotion`` call after a transient
+    #: failure (network drop, rate limit, Uthana outage).
+    max_attempts: int = 3
+    retry_base_s: float = 5.0
+    sleep: Callable[[float], None] = time.sleep
 
-    def resolve(self, spec: UthanaMotionSpec, character_id: str) -> ResolvedMotion:
-        name = spec.motion_name
-        if not is_locomotion_name(name):
-            raise ValueError(f"{name!r} is not a locomotion motion name")
+    def _existing(self, name: str, params) -> Optional[ResolvedMotion]:
+        """A motion already in the organisation for ``name``, at no cost.
+
+        Exact canonical name first; then a motion with exactly these
+        parameters still carrying Uthana's own default name -- generated but
+        never renamed (an interrupted run, or a request whose reply was lost).
+        Renaming it is free; generating it again is not.
+        """
         found = self.catalogue.verify(name)
         if found is not None:
             if self.log:
                 self.log(f"match found: {found.name} {found.motion_id}")
             return ResolvedMotion(found.motion_id, found.name, "reused")
-        if self.log:
-            self.log(f"no match is found in the Uthana Organization for {name}")
-
-        params = parse_locomotion_name(name)
-        # A motion with exactly these parameters may exist under Uthana's own
-        # default name -- generated but never renamed (an interrupted run).
-        # Renaming it is free; generating it again is not.
         orphan = self.catalogue.find_unrenamed(params)
         if orphan is not None:
             self.client.rename_motion(orphan.motion_id, name)
@@ -158,6 +173,19 @@ class LocomotionResolver:
                          f"({orphan.name!r}) as {name}")
             self.catalogue.renamed(orphan.motion_id, name)
             return ResolvedMotion(orphan.motion_id, name, "reused")
+        return None
+
+    def resolve(self, spec: UthanaMotionSpec, character_id: str) -> ResolvedMotion:
+        name = spec.motion_name
+        if not is_locomotion_name(name):
+            raise ValueError(f"{name!r} is not a locomotion motion name")
+        params = parse_locomotion_name(name)
+        existing = self._existing(name, params)
+        if existing is not None:
+            return existing
+        if self.log:
+            self.log(f"no match is found in the Uthana Organization for {name}")
+
         estimate = params.strides * SECONDS_PER_STRIDE_PAIR_ESTIMATE
         if self.generated_seconds + estimate > self.max_generated_seconds:
             raise CostGuardExceeded(
@@ -165,13 +193,33 @@ class LocomotionResolver:
                 f"{self.max_generated_seconds:.0f}s generated-motion cap for this run"
             )
         kwargs = params.as_api_kwargs(character_id)
-        motion_id = self.client.create_locomotion(
-            kwargs.pop("character_id"),
-            strides=kwargs["strides"],
-            move_speed=kwargs["move_speed"],
-            style_id=kwargs["style_id"],
-            travel_angle=kwargs["travel_angle"],
-        )
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                motion_id = self.client.create_locomotion(
+                    kwargs["character_id"],
+                    strides=kwargs["strides"],
+                    move_speed=kwargs["move_speed"],
+                    style_id=kwargs["style_id"],
+                    travel_angle=kwargs["travel_angle"],
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 - classified below
+                transient, _uncertain = classify_error(exc)
+                if not transient or attempt >= max(1, self.max_attempts):
+                    raise
+                if self.log:
+                    self.log(f"{name}: attempt {attempt} failed ({exc}); checking the "
+                             "organisation before retrying")
+                self.sleep(backoff_seconds(attempt, self.retry_base_s))
+                # The failed request may still have produced the motion (a
+                # reply lost in transit). Uthana's guidance: inspect existing
+                # results before resubmitting a paid generation.
+                self.catalogue.refresh()
+                existing = self._existing(name, params)
+                if existing is not None:
+                    return existing
         # Rename only after create_locomotion has returned the new id.
         self.client.rename_motion(motion_id, name)
         check = self.client.get_motion(motion_id)
@@ -203,11 +251,15 @@ def build_resolvers(
     *,
     max_generated_seconds: float,
     log: Optional[LogFn] = None,
+    max_attempts: int = 3,
+    retry_base_s: float = 5.0,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> dict[MotionSource, MotionResolver]:
     """One resolver per supported source. New sources register here."""
     return {
         MotionSource.uthana_locomotion: LocomotionResolver(
-            client, catalogue, max_generated_seconds=max_generated_seconds, log=log
+            client, catalogue, max_generated_seconds=max_generated_seconds, log=log,
+            max_attempts=max_attempts, retry_base_s=retry_base_s, sleep=sleep,
         ),
         MotionSource.uthana_library: LibraryResolver(),
     }

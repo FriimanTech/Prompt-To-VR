@@ -52,10 +52,12 @@ Only newly generated locomotion seconds cost money. Reused motions, the library 
 
 ### Failure behavior
 
-The stage always **succeeds**; problems are per character:
+Every requested motion is required; there is no "essential" or "optional" clip.
 
-- A motion that cannot be resolved or downloaded (API error, download quota, cost cap) → warning, the character is recorded `incomplete` with its `missing` keys and is **not merged** (it stays rigged-only).
+- **Transient errors are retried first.** A dropped connection, a rate limit (`429 job_limit_exceeded`) or a server outage is retried up to `uthana_max_attempts` times with growing waits (`uthana_retry_base_seconds`, ×3 each time, capped at 60 s). Free calls (list, lookup, rename, download) simply repeat. The paid **Generate Locomotion** call is only resubmitted after re-listing the organisation and checking for the motion by its canonical name and by Uthana's default name, so a reply lost in transit is recovered instead of billed twice. Permanent errors (an unknown style, auth, quota) are not retried.
+- A motion still missing after that → the character is recorded `incomplete` in the ledger and in `asset_animation.json`, with `missing: [{key, motion_name, error}]`, and is **not merged**. The other characters are still processed and merged in the same run.
 - Merge error → `merge_failed` in the ledger, `status: failed` in `asset_animation.json`.
+- If any character is `incomplete` or `merge_failed`, the ledger and report are saved, the stage is recorded **failed** and raises `UthanaAnimationError` listing every missing clip and its last error. The pipeline stops here: no later stage runs on a character without its animations. A plain **Resume** restarts at this stage, reuses every clip already on disk, and generates only the missing ones; once every clip is present the character merges and the pipeline continues.
 - Merge validation problems (feet off the bind sole) are warnings with `validation_ok: false`.
 
 ---
@@ -68,7 +70,7 @@ For each character, for each `UthanaMotionSpec`:
 
 1. **Resume check** — if the ledger entry has the same `motion_name` and `character_id`, the file exists and its `sha256` matches, it is reused (a missing root-motion speed is back-filled).
 2. **Resolve** via the pluggable resolver for `spec.kind` (`build_resolvers`):
-   - **`uthana_locomotion`** (`LocomotionResolver`): on first use per run, *List your motions* (`list_motions`, trimmed to `uthana_motion_list_limit`, with a warning if the organisation has more). **Motion Verification** = exact name match → `reused`. Otherwise it looks for an orphan with Uthana's default name for the same parameters (`<style>-<speed>-<N>steps-<angle>deg`, a generated-but-never-renamed motion) and renames it for free → `reused`. Otherwise checks the cost cap, calls **Generate Locomotion** (`create_locomotion(character_id, strides, move_speed, style_id, travel_angle)`), then **Rename** to the canonical name only after the create returned its id, and re-reads the motion to confirm the name → `created`.
+   - **`uthana_locomotion`** (`LocomotionResolver`): on first use per run, *List your motions* (`list_motions`, trimmed to `uthana_motion_list_limit`, with a warning if the organisation has more). **Motion Verification** = exact name match → `reused`. Otherwise it looks for an orphan with Uthana's default name for the same parameters (`<style>-<speed>-<N>steps-<angle>deg`, a generated-but-never-renamed motion) and renames it for free → `reused`. Otherwise checks the cost cap, calls **Generate Locomotion** (`create_locomotion(character_id, strides, move_speed, style_id, travel_angle)`), then **Rename** to the canonical name only after the create returned its id, and re-reads the motion to confirm the name → `created`. A transient failure of Generate Locomotion is followed by a wait, a fresh *List your motions*, and the same two free checks before any resubmission.
    - **`uthana_library`** (`LibraryResolver`): the fixed `motion_id` (the shared idle) → `library`.
 3. **Download** (`download_motion`): checks `is_download_allowed` (quota), downloads `no_mesh=True, in_place=True`, rejects anything that is not a GLB, writes atomically to `uthana_motions/<slug>.glb`.
 4. **Root-motion speed** (gaits only): the same motion is downloaded again with `in_place=False` to `<name>.root.glb` and `measure_root_speed` reads its real average travel speed. Failure here just leaves the value empty.
@@ -101,6 +103,8 @@ Both the ledger and the report are pruned to current manifest ids.
 | `uthana_api_key` | `UTHANA_API_KEY` | — |
 | `uthana_motion_list_limit` | `UTHANA_MOTION_LIST_LIMIT` | `500` |
 | `uthana_max_generated_seconds_per_run` | `UTHANA_MAX_GENERATED_SECONDS_PER_RUN` | `600.0` |
+| `uthana_max_attempts` | `UTHANA_MAX_ATTEMPTS` | `3` (1–6) |
+| `uthana_retry_base_seconds` | `UTHANA_RETRY_BASE_SECONDS` | `5.0` |
 
 ### Quest notes
 

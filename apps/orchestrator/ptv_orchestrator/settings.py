@@ -319,6 +319,13 @@ class Settings(BaseSettings):
     # Ceiling on newly generated motion seconds in one run (cost guard).
     # Library motions and reused motions cost nothing and are not counted.
     uthana_max_generated_seconds_per_run: float = Field(default=600.0, ge=0.0)
+    # Attempts per Uthana call after a transient failure (dropped connection,
+    # rate limit, server outage). Free calls simply repeat; a paid motion
+    # generation is only resubmitted after the organisation has been checked
+    # for the motion, so a lost reply is never billed twice. Waits grow from
+    # ``uthana_retry_base_seconds`` (x3 each time, capped at 60 s).
+    uthana_max_attempts: int = Field(default=3, ge=1, le=6)
+    uthana_retry_base_seconds: float = Field(default=5.0, ge=0.0, le=60.0)
     # The motion-plan agent's output is constrained and re-validated in code,
     # so medium effort is enough.
     uthana_motion_plan_model: str = "gpt-6.2-sol"

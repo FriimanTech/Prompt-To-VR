@@ -404,26 +404,15 @@ def _existing_glb(item_dir: Path) -> Path | None:
 
     We require a real-looking GLB (header magic) so a 0-byte truncated
     file from a crashed prior run gets RE-GENERATED instead of being
-    treated as "done". Matches the same primary-GLB picking rule as
-    :mod:`stage_asset_normalize`: prefer ``*animated*``, then ``*rigged*``,
-    then ``*pbr*`` / ``*model*`` files.
+    treated as "done". Uses the same candidate ranking as
+    :func:`stage_asset_normalize.pick_primary_glb` (whole-word *animated*,
+    then *rigged*, then *pbr* / *model*; a stage's working files such as
+    ``uthana_motions/`` clips are never candidates).
     """
 
-    if not item_dir.exists():
-        return None
-    glbs = [p for p in item_dir.rglob("*.glb") if p.is_file()]
-    if not glbs:
-        return None
-    glbs.sort(
-        key=lambda p: (
-            0 if "animated" in p.name.lower() else 1,
-            0 if "rigged" in p.name.lower() else 1,
-            0 if "pbr" in p.name.lower() else 1,
-            0 if "model" in p.name.lower() else 1,
-            p.name.lower(),
-        )
-    )
-    for candidate in glbs:
+    from .stage_asset_normalize import ranked_glbs
+
+    for candidate in ranked_glbs(item_dir):
         try:
             with candidate.open("rb") as f:
                 header = f.read(4)

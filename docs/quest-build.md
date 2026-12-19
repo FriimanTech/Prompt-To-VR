@@ -365,7 +365,11 @@ LODs (the raw source stays on disk for future use).
 
 Measured on the iron-man reference project: 4.86M -> 239k triangles (20x) and
 a 111 MB -> 20 MB APK. `_package_assets` wipes its staging directory each run,
-so assets deleted or superseded upstream cannot linger in the APK.
+so assets deleted or superseded upstream cannot linger in the APK. It also
+skips stage working files (`uthana_motions/` per-motion clips, `*.root.glb`
+speed-measurement copies, `.superseded/` and `.rig_download/`): the runtime
+loads only the merged `model_animated.glb` LODs, and earlier APKs shipped
+these clips for nothing.
 
 ## Known on-device iteration points
 

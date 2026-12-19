@@ -23,7 +23,7 @@ A standalone Quest needs an Android binary (`libptv_quest.so` behind a `NativeAc
 |-------|----------|
 | Entry scene | `projects/<id>/scene.json` |
 | Other scenes (multi-scene games) | `projects/<id>/scene.*.json` |
-| Optimized GLBs | `projects/<id>/assets/**/*.glb` (raw sources superseded by an `_lod0` sibling are skipped) |
+| Optimized GLBs | `projects/<id>/assets/**/*.glb` (raw sources superseded by an `_lod0` sibling, and stage working files, are skipped) |
 | Shared textures | KTX2 (or PNG/JPEG fallback) files the packaged GLBs reference, typically `assets/ptv_textures/` |
 | Gradle template | `engine/android/` |
 | Shaders | `engine/runtime/shaders/*.{vert,frag,comp}` → `glslc` |
@@ -101,7 +101,7 @@ The `.cxx` relocation exists because ninja still enforces Windows' 260-character
 
 1. **Delete** `app/src/main/assets/` so the APK mirrors the project's current files (stale raw Tripo GLBs once added 141 MB to a 123 MB APK).
 2. Copy `scene.json`, then every `scene.*.json` sibling. Portals resolve through the scene index relative to `scene.json`, so siblings must sit beside it.
-3. Copy every GLB under `projects/<id>/assets/` to `assets/assets/<rel>`, skipping a non-LOD GLB whose directory holds a `*_lod0.glb` (`_is_superseded_by_lods`). At runtime `AndroidAssetSource` strips the `projects/<id>/` prefix.
+3. Copy every GLB under `projects/<id>/assets/` to `assets/assets/<rel>`, skipping stage working files (`is_pipeline_working_file`: per-motion Uthana clips in `uthana_motions/`, `*.root.glb` speed-measurement copies, and anything in a dot-folder such as `.superseded/` or `.rig_download/`) and any non-LOD GLB whose directory holds a `*_lod0.glb` (`_is_superseded_by_lods`). The runtime only loads the merged `model_animated.glb` LODs, so the skipped files were dead weight (about 0.3–0.6 MB per Uthana character, ~5 MB per retired rig). The build notes report how many were skipped. At runtime `AndroidAssetSource` strips the `projects/<id>/` prefix.
 4. `_package_textures()`: for each external texture reference in a packaged GLB (`glb_texture_refs`), ship the KTX2 when there is one, else the PNG/JPEG (counted as "decoded on the headset"). Reports file count and MB.
 5. `_compile_shaders()`: `glslc -O` from PATH or `$VULKAN_SDK/Bin/glslc.exe` → `assets/shaders/<name>.spv`.
 6. `_package_engine_assets()` → `assets/engine/` (matches `PTV_ENGINE_ASSET_DIR="engine"` in the Android CMakeLists):

@@ -32,7 +32,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional
 
-from ptv_providers import AutoRigFlags, UthanaClient, UthanaClientError
+from ptv_providers import AutoRigFlags, UthanaClientError
 from ptv_schemas import CharacterRoute, ProjectStage, ProjectStatus, RigProvider
 
 from ..fsutil import move_with_retry
@@ -53,6 +53,7 @@ from .stage_asset_rigging import _source_glb
 from .stage_character_routing import uthana_available
 from .uthana.glb_measure import measure
 from .uthana.gltf_io import Glb, GltfError
+from .uthana.motion_library import client_from_settings
 from .uthana.rig_edit import shift_hips_world
 
 _STAGE = ProjectStage.uthana_rigging
@@ -131,7 +132,7 @@ def run_with(ctx: PipelineContext, *, client: Any = None) -> StageResult:
 
         try:
             if client is None:
-                client = UthanaClient(ctx.settings.uthana_api_key)
+                client = client_from_settings(ctx.settings)
             entry = _rig_one(ctx, client, route, source, final)
         except (UthanaClientError, GltfError, OSError) as exc:
             final.unlink(missing_ok=True)

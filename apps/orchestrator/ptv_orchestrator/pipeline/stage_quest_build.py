@@ -32,6 +32,7 @@ from ..quest_ids import quest_package_name
 from .context import PipelineContext, StageResult
 from .stage_code_generation import generated_sources_cache
 from .proc import proc_hooks
+from .stage_asset_normalize import is_pipeline_working_file
 from .texture_refs import glb_texture_refs
 
 _SHADER_EXTS = (".vert", ".frag", ".comp")
@@ -305,13 +306,20 @@ def _package_assets(ctx: PipelineContext, build_dir: Path) -> list[str]:
     # would never load it.
     glb_count = 0
     skipped_sources = 0
+    skipped_working = 0
     proj_assets = ctx.project_dir / "assets"
     if proj_assets.exists():
         for glb in proj_assets.rglob("*.glb"):
+            rel = glb.relative_to(proj_assets)
+            # Per-motion Uthana clips, root-motion copies and retired rigs are
+            # stage working files: the runtime only loads the merged
+            # model_animated.glb LODs, so these would be dead weight.
+            if is_pipeline_working_file(glb, proj_assets / rel.parts[0]):
+                skipped_working += 1
+                continue
             if _is_superseded_by_lods(glb):
                 skipped_sources += 1
                 continue
-            rel = glb.relative_to(proj_assets)
             dest = assets_dir / "assets" / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(glb, dest)
@@ -320,6 +328,11 @@ def _package_assets(ctx: PipelineContext, build_dir: Path) -> list[str]:
     if skipped_sources:
         notes.append(
             f"skipped {skipped_sources} un-decimated source GLB(s) superseded by LODs"
+        )
+    if skipped_working:
+        notes.append(
+            f"skipped {skipped_working} pipeline working GLB(s) (animation clips,"
+            " root-motion copies, retired rigs)"
         )
     notes.extend(_package_textures(ctx, proj_assets, assets_dir))
 

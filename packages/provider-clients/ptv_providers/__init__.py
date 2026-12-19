@@ -25,6 +25,8 @@ from .uthana_client import (
     MotionRecord,
     UthanaClient,
     UthanaClientError,
+    backoff_seconds,
+    classify_error,
     load_uthana_api_key,
 )
 from .openai_client import OpenAIClient, OpenAIConfig
@@ -56,6 +58,8 @@ __all__ = [
     "MotionRecord",
     "UthanaClient",
     "UthanaClientError",
+    "backoff_seconds",
+    "classify_error",
     "load_uthana_api_key",
     "OpenAIClient",
     "OpenAIConfig",
