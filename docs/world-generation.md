@@ -26,7 +26,7 @@ build_spec -> optimization_preferences -> asset_manifest
   -> interaction_design -> npc_plan -> game_design -> mechanic_plan
   -> scene_spec -> reference_images -> tripo_models -> character_routing
   -> uthana_rigging -> asset_rigging -> asset_animation
-  -> uthana_motion_plan -> uthana_animation
+  -> uthana_motion_plan -> uthana_animation -> avatar_conditioning
   -> asset_normalization -> socket_generation -> asset_contract
   -> world_generation (this stage)
   -> code_generation (mechanics DAG)

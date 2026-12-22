@@ -1,6 +1,6 @@
 # Stage 10: Asset Normalization
 
-> **Pipeline position:** after `uthana_animation` → before `socket_generation`  
+> **Pipeline position:** after `avatar_conditioning` → before `socket_generation`  
 > **Target:** shared (PC VR and Quest)  
 > **Primary code:** [`apps/orchestrator/ptv_orchestrator/pipeline/stage_asset_normalize.py`](../../../../apps/orchestrator/ptv_orchestrator/pipeline/stage_asset_normalize.py)  
 > **Primary artifacts:** `projects/<project_id>/asset_normalization.json`

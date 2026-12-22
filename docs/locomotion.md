@@ -227,6 +227,9 @@ up taller, and never smaller for a crouch. The arms follow the controllers
 with two-bone IK and a capped shoulder assist that is rebuilt every frame. A
 controller that drops out of tracking holds for 0.3 s before the arm relaxes
 to the clip. The renderer never culls or LOD-switches the player's own body.
+Where the elbow goes depends only on where the hand is, so turning a palm rolls
+the forearm without moving the arm. That roll is shared along twist joints added
+by `avatar_conditioning`; a rig without them takes half of it on the bone.
 Details and the logcat lines are in [`uthana.md`](uthana.md#engine-support).
 
 ## Walking and running (sprint)

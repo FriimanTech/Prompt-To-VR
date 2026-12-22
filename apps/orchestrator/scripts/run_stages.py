@@ -5,6 +5,12 @@
 For re-running just the stages a change touched (e.g. interaction_design
 socket_generation asset_contract scene_compile quest_build quest_runtime_verify)
 without re-authoring worlds or regenerating code. Stops at the first failure.
+
+Refresh the player avatar of an existing game (free; same as the project
+page's "Refresh player avatar"):
+
+    python apps/orchestrator/scripts/run_stages.py <project_id> avatar_conditioning \
+        asset_normalization asset_optimization scene_compile quest_build
 """
 
 from __future__ import annotations

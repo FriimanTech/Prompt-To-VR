@@ -46,18 +46,13 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "../BuiltinMechanicBase.h"
+#include "../FingerCurl.h"
 #include "../HandRig.h"
 #include "ptv/core/Logger.h"
 
 namespace ptv {
 namespace {
 
-// How far each segment bends at full curl, in radians. Distal joints bend
-// further than proximal ones, which is what makes a fist look like a fist
-// rather than three equal hinges.
-constexpr float kCurlProximal = 1.35f;
-constexpr float kCurlIntermediate = 1.55f;
-constexpr float kCurlDistal = 1.15f;
 
 // A finger resting on its control without pressing sits slightly bent.
 constexpr float kRestingCurl = 0.18f;
@@ -81,14 +76,6 @@ constexpr float kThumbFlex[3] = {0.15f, 0.35f, 0.40f};
 // is about a seventh of a second, fast enough to feel direct and slow enough
 // that controller jitter does not buzz the mesh.
 constexpr float kDefaultSmoothingTau = 0.045f;
-
-float curl_for_segment(int segment) {
-    switch (segment) {
-        case 0: return kCurlProximal;
-        case 1: return kCurlIntermediate;
-        default: return kCurlDistal;
-    }
-}
 
 /** Frame-rate independent exponential approach, same form as
  *  slide::ComfortRamp: a value reaches its target over the same wall-clock
@@ -258,7 +245,7 @@ private:
                 if (seg.joint < 0) continue;
                 ctx.skeleton->set_joint_rotation_from_bind(
                     entity, seg.joint,
-                    glm::angleAxis(amount * curl_for_segment(s),
+                    glm::angleAxis(finger_curl::segment_angle(s, amount),
                                    seg.curl_axis_local));
             }
         }

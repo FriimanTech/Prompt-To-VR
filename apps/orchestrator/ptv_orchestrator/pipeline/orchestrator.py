@@ -30,6 +30,7 @@ from . import (
     stage_asset_normalize,
     stage_asset_optimize,
     stage_asset_rigging,
+    stage_avatar_conditioning,
     stage_character_routing,
     stage_npc_plan,
     stage_build_spec,
@@ -113,6 +114,10 @@ _SHARED_STAGES: list[tuple[ProjectStage, StageFn]] = [
     # normalization, so the animated GLB is what everything downstream sees.
     (ProjectStage.uthana_motion_plan, stage_uthana_motion_plan.run),
     (ProjectStage.uthana_animation, stage_uthana_animation.run),
+    # The player's avatar only: arm twist joints + refitted fingers, edited
+    # into the animated GLB before normalization so every later stage (and
+    # the LOD chain) carries them. Free; see "Refresh player avatar".
+    (ProjectStage.avatar_conditioning, stage_avatar_conditioning.run),
     (ProjectStage.asset_normalization, stage_asset_normalize.run),
     # Vision + geometry finds the sockets interaction_design asked for on
     # the (rigged, validated) source GLB. Before asset_contract, which merges
@@ -412,13 +417,67 @@ def resume_pipeline(project_id: str, settings: Settings | None = None) -> None:
         for s in state.stages:
             latest_status[s.stage] = s.status  # records are appended in order
 
+        order = [stage for stage, _fn in _stages_for(state.target_device)]
         resume_from: ProjectStage | None = None
-        for stage, _fn in _stages_for(state.target_device):
-            if latest_status.get(stage) != ProjectStatus.succeeded:
-                resume_from = stage
-                break
+        for i, stage in enumerate(order):
+            if latest_status.get(stage) == ProjectStatus.succeeded:
+                continue
+            if _added_after_last_run(stage, i, order, latest_status):
+                ctx.emit(stage, "skipped",
+                         "added to the pipeline after this project last ran; "
+                         "run it explicitly (or Refresh player avatar) to apply it")
+                continue
+            resume_from = stage
+            break
 
         _run_stages_from(ctx, resume_from)
+
+
+def _added_after_last_run(
+    stage: ProjectStage,
+    index: int,
+    order: list[ProjectStage],
+    latest_status: dict[ProjectStage, ProjectStatus],
+) -> bool:
+    """A stage that has never run while the very next stage already
+    succeeded was inserted into the pipeline after this project's run.
+
+    Resuming from it would re-run every later stage -- paid sockets, worlds
+    and gameplay code included -- on a finished project. A stage that was
+    merely never REACHED has no successor that succeeded."""
+    if stage in latest_status or index + 1 >= len(order):
+        return False
+    return latest_status.get(order[index + 1]) == ProjectStatus.succeeded
+
+
+#: Everything that has to re-run after the player avatar's rig changes; all
+#: free. Ends with the device's build stage.
+_REFRESH_AVATAR_STAGES = (
+    ProjectStage.avatar_conditioning,
+    ProjectStage.asset_normalization,
+    ProjectStage.asset_optimization,
+    ProjectStage.scene_compile,
+)
+
+
+def refresh_player_avatar(project_id: str, settings: Settings | None = None) -> None:
+    """Re-condition the player avatar of an existing game and rebuild it.
+
+    avatar_conditioning -> asset_normalization -> asset_optimization ->
+    scene_compile -> quest_build (cmake_build on PC VR). No provider or model
+    call, nothing paid; every other stage's output is kept."""
+    with _claimed_run(project_id, settings, ProjectStage.avatar_conditioning) as ctx:
+        if ctx is None:
+            return
+        _mark_running(ctx)
+        _reconcile_build_spec_device(ctx)
+        device = ctx.store.load_state(project_id).target_device
+        build = (ProjectStage.quest_build if device == TargetDevice.quest
+                 else ProjectStage.cmake_build)
+        fns = dict(_stages_for_project(ctx))
+        for stage in (*_REFRESH_AVATAR_STAGES, build):
+            ctx.raise_if_cancelled()
+            fns[stage](ctx)
 
 
 def _run_stages_from(ctx: PipelineContext, resume_from: ProjectStage | None) -> None:

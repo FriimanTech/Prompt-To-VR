@@ -58,6 +58,7 @@ prompt
   → 09.  Animation retarget (Tripo; semantic intents → clips)
   → 09b. Uthana motion plan (no generation)
   → 09c. Uthana animation (resolve / download / merge clips)
+  → 09d. Avatar conditioning (player avatar: arm twist joints, finger joints refitted; free)
   → 10.  Asset normalization (deterministic GLB validation)
   → 10b. Socket generation (Gemini vision segmentation + geometry solvers)
   → 11.  Asset contract (sockets, holds, each character's model frame)

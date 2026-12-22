@@ -118,6 +118,15 @@ Uthana motions are additionally reused by name across the whole Uthana
 organisation, and `socket_generation` caches each asset's result by GLB hash +
 spec + pipeline version (`assets/<id>/sockets/result.json`).
 
+There is one exception. A never-run stage whose very next stage already
+succeeded was inserted after that project finished, and Resume skips it
+(event: "added to the pipeline after this project last ran"). The first
+such stage is `avatar_conditioning`. Starting there would re-run socket
+generation, the worlds and the gameplay code on a finished game. Apply it
+with **Refresh player avatar** instead, which runs only `avatar_conditioning`
+→ `asset_normalization` → `asset_optimization` → `scene_compile` → the build,
+all free.
+
 `world_generation` now runs **before** `code_generation` (codegen reads the
 `world*.scene.json` files for the ids the world declared). Resume from
 `world_generation` re-runs both; Resume from `code_generation` reuses the

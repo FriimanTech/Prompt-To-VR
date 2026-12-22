@@ -11,8 +11,16 @@ strutting, punching while moving, ...) at a chosen speed.
 ```
 tripo_models -> character_routing -> uthana_rigging -> asset_rigging (Tripo)
              -> asset_animation (Tripo) -> uthana_motion_plan -> uthana_animation
-             -> asset_normalization -> ...
+             -> avatar_conditioning -> asset_normalization -> ...
 ```
+
+**`avatar_conditioning`** (free, player avatar only) then corrects two things
+about Uthana's rig that show in first person. It adds twist joints to the
+forearms and upper arms, so a turned palm rolls the whole forearm instead of
+wringing the wrist. And it moves the finger joints, which Uthana leaves a
+median 12-22 mm from the middle of the finger, into the fingers. Joint order,
+rest rotations and keyframes are untouched, so every Uthana clip still plays.
+See [`09d_avatar_conditioning`](All_Stages_Docs/PC_VR_Stages/09d_avatar_conditioning/README.md).
 
 **`character_routing`** (`character_routing.json`, `tripo_rig_check.json`)
 decides, per character, which provider rigs and animates it:
@@ -213,6 +221,12 @@ Only when every motion of a character is present does the merge run
     crouch never shrinks it.
   - logcat: `builtin.avatar_body: eye height 1.62 m -> avatar scale 1.000
     (standing)`.
+- **Arm roll** (`TwoBoneIk.h`, `TwistDistribution.h`): both arm bones are
+  oriented so the elbow hinge lies across the shoulder-elbow-wrist plane, then
+  the hand's roll from thumb-up is shared along the forearm's twist joints
+  (soft limit `twist_limit_deg`, 100°). Turning the palm never moves the elbow,
+  and the hand lands exactly on the controller. logcat: `builtin.avatar_body:
+  left arm twist joints: forearm 3, upper arm 2; ..`.
 - **Arm diagnostics:** once a second,
   `builtin.avatar_body arms L reach=.. assist=..deg held=.. | R ...`. Any arm
   joint that jumps more than 25 cm in one frame, measured in the body's own
@@ -243,6 +257,9 @@ unlimited. Reused motions and the library idle cost nothing.
   scene.json.
 - **Hands do not curl:** check `uthana_rig.json`. `finger_joints` must be
   non-empty; a fallback to Tripo has no fingers.
+- **Stretched arms, a wrung wrist, or broken-looking fingers:** use **Refresh
+  player avatar**, then see what `avatar_conditioning.json` says about each
+  hand and arm. `scripts/verify_avatar.py` photographs the result on a Quest.
 - **The player accelerates far past the walk speed, or the body runs ahead
   of the camera:** something with a collider is following the player. The
   body family (worn, attached and held items) is ignored automatically;

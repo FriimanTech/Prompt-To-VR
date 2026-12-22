@@ -25,6 +25,10 @@
 //     left hand, into it on the right; -Z along the tube the closed fingers
 //     make, little finger toward thumb).
 //
+// A joint named "...GripFrame" under the wrist overrides the palm normal and
+// the grip alignment: avatar_conditioning adds one when it moves the finger
+// joints, so correcting the fingers does not move the hand on the controller.
+//
 // Nothing here writes to the rig. Callers apply curls with
 // ``ISkeleton::set_joint_rotation_from_bind`` so the rest rotation is kept.
 // ---------------------------------------------------------------------------

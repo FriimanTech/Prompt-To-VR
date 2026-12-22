@@ -65,6 +65,7 @@
 #include "gameplay/ProjectileSystem.h"
 #include "gameplay/WeaponBoard.h"
 #include "TextureGallery.h"
+#include "AvatarVerifier.h"
 #include "InteractionVerifier.h"
 #include "WeaponVerifier.h"
 #include "mechanics/builtin/HandRig.h"
@@ -1184,8 +1185,16 @@ public:
             if (j3 >= 0 && j2 >= 0) {
                 const Vec3 a(sk->joint_world(skel, j2)[3]);
                 const Vec3 b(sk->joint_world(skel, j3)[3]);
-                // The distal joint is the last knuckle; the tip is about one
-                // middle-phalanx length past it.
+                // A rig with a fingertip joint (every conditioned avatar) says
+                // exactly where the tip is, however the last joint is bent.
+                const int n = sk->joint_count(skel);
+                for (int j = 0; j < n; ++j) {
+                    if (sk->joint_parent(skel, j) != j3) continue;
+                    *out = Vec3(sk->joint_world(skel, j)[3]);
+                    return is_finite(*out);
+                }
+                // Otherwise the distal joint is the last knuckle; the tip is
+                // about one middle-phalanx length past it.
                 *out = b + 0.85f * (b - a);
                 return is_finite(*out);
             }
@@ -2994,6 +3003,13 @@ public:
             app_->world_.get<CSkeleton>(entity).skeleton.joint_count());
     }
 
+    const char* joint_name(std::uint32_t entity, int joint) const override {
+        if (!has_skeleton(entity) || joint < 0) return "";
+        const auto& sk = app_->world_.get<CSkeleton>(entity).skeleton;
+        if (static_cast<size_t>(joint) >= sk.names.size()) return "";
+        return sk.names[static_cast<size_t>(joint)].c_str();
+    }
+
     int joint_for_slot(std::uint32_t entity, const char* slot) const override {
         if (slot == nullptr || !has_skeleton(entity)) return -1;
         const auto& candidates = body_slot_candidates(slot);
@@ -3063,6 +3079,19 @@ public:
         if (!valid_joint(entity, joint)) return Quat(1.0f, 0.0f, 0.0f, 0.0f);
         const auto& skc = app_->world_.get<CSkeleton>(entity);
         return current_pose(skc)[static_cast<size_t>(joint)].rotation;
+    }
+
+    Quat joint_clip_rotation(std::uint32_t entity, int joint) const override {
+        const Quat bind = joint_bind_rotation(entity, joint);
+        const World& w = app_->world_;
+        if (!valid_joint(entity, joint) || !w.has<CAnimator>(entity)) return bind;
+        const auto& anim = w.get<CAnimator>(entity);
+        if (anim.active_clip < 0 ||
+            static_cast<size_t>(anim.active_clip) >= anim.clips.size()) {
+            return bind;
+        }
+        return sample_clip_rotation(anim.clips[static_cast<size_t>(anim.active_clip)],
+                                    anim.time_s, joint, bind);
     }
 
     void set_joint_rotation_from_bind(std::uint32_t entity, int joint,
@@ -5273,9 +5302,27 @@ void Application::read_verify_mode() {
         PTV_INFO("verify: INTERACTIONS mode on (a scripted player settles, walks into, "
                  "grabs, presses and throws every interactive thing; player cannot die)");
     }
+    bool avatar = false;
+#if defined(__ANDROID__)
+    char avatar_value[PROP_VALUE_MAX] = {0};
+    if (__system_property_get("debug.ptv.verify_avatar", avatar_value) > 0) {
+        avatar = avatar_value[0] == '1' || avatar_value[0] == 't' || avatar_value[0] == 'y';
+    }
+#else
+    if (const char* v = std::getenv("PTV_VERIFY_AVATAR")) {
+        avatar = v[0] == '1' || v[0] == 't' || v[0] == 'y';
+    }
+#endif
+    avatar = avatar && !flow && !verify_weapons_ && !verify_textures_ && !verify_interactions_;
+    avatar_verifier_ = avatar ? std::make_unique<AvatarVerifier>() : nullptr;
+    if (avatar) {
+        PTV_INFO("verify: AVATAR mode on (scripted hands, buttons and camera go through "
+                 "fixed poses for Quest screenshots; player cannot die)");
+    }
     // The flow pass is a verification run too (scripted walk, telemetry).
     verify_flow_ = flow;
-    verify_mode_ = on || flow || verify_weapons_ || verify_textures_ || verify_interactions_;
+    verify_mode_ =
+        on || flow || verify_weapons_ || verify_textures_ || verify_interactions_ || avatar;
     verify_time_s_ = 0.0f;
     verify_origin_set_ = false;
     if (flow) {
@@ -5287,7 +5334,8 @@ void Application::read_verify_mode() {
 }
 
 void Application::tick_verify_autopilot(float dt) {
-    if (!verify_mode_ || verify_weapons_ || verify_interactions_ || player_entity_ == entt::null ||
+    if (!verify_mode_ || verify_weapons_ || verify_interactions_ || avatar_verifier_ ||
+        player_entity_ == entt::null ||
         dt <= 0.0f) {
         return;
     }
@@ -5907,6 +5955,17 @@ int Application::run(const Config& cfg) {
                 }
             }
         }
+        if (avatar_verifier_) {
+            avatar_verifier_->set_rig(rig_mat);
+            for (int h = 0; h < 2; ++h) {
+                bool valid = false;
+                if (avatar_verifier_->scripted_pose(h, &scripted_pos[h], &scripted_rot[h],
+                                                    &valid)) {
+                    scripted[h] = true;
+                    hand_valid[h] = valid;
+                }
+            }
+        }
         const XrPosef hand_poses[2] = {input.hand_left.pose, input.hand_right.pose};
         const bool aim_valid[2]  = {input.aim_left_valid, input.aim_right_valid};
         const XrPosef aim_poses[2] = {input.aim_left.pose, input.aim_right.pose};
@@ -5930,7 +5989,8 @@ int Application::run(const Config& cfg) {
                                     glm::mat4_cast(scripted_rot[h]);
                     hand_world_pos[h] = scripted_pos[h];
                     hand_world_rot[h] = scripted_rot[h];
-                    aim_world_rot[h] = scripted_rot[h];
+                    aim_world_rot[h] =
+                        avatar_verifier_ ? avatar_verifier_->aim_rotation(h) : scripted_rot[h];
                     aim_world_valid[h] = true;
                 }
             } else if (hand_valid[h]) {
@@ -6008,6 +6068,12 @@ int Application::run(const Config& cfg) {
             input.head_valid = true;
             input.head.pose.position = {0.0f, InteractionVerifier::kEyeHeightM, 0.0f};
             input.head.pose.orientation = {0.0f, 0.0f, 0.0f, 1.0f};
+        }
+        if (avatar_verifier_) {
+            const Quat q = avatar_verifier_->head_rotation();
+            input.head_valid = true;
+            input.head.pose.position = {0.0f, AvatarVerifier::kEyeHeightM, 0.0f};
+            input.head.pose.orientation = {q.x, q.y, q.z, q.w};
         }
         Vec3 head_world_pos = last_head_world_pos_;
         Quat head_world_rot = Quat(1, 0, 0, 0);
@@ -6106,9 +6172,11 @@ int Application::run(const Config& cfg) {
                     hs.hand_valid = true;
                 }
                 if (aim_world_valid[h]) {
-                    hs.aim_position = mat_translation(
-                        pose_correction * rig_mat *
-                        xr_pose_to_matrix(aim_poses[h]));
+                    hs.aim_position =
+                        avatar_verifier_ && scripted[h]
+                            ? hand_world_pos[h]
+                            : mat_translation(pose_correction * rig_mat *
+                                              xr_pose_to_matrix(aim_poses[h]));
                     hs.aim_rotation = aim_world_rot[h];
                     hs.aim_valid = true;
                 }
@@ -6135,6 +6203,7 @@ int Application::run(const Config& cfg) {
             }
             if (weapon_verifier_) weapon_verifier_->patch(s);
             if (interaction_verifier_) interaction_verifier_->patch(s);
+            if (avatar_verifier_) avatar_verifier_->patch(s);
             return s;
         };
 
@@ -6280,6 +6349,7 @@ int Application::run(const Config& cfg) {
         if (interaction_verifier_) {
             interaction_verifier_->tick(dt, world_, mech_ctx_, head_world_pos, head_world_rot);
         }
+        if (avatar_verifier_) avatar_verifier_->tick(dt, world_, mech_ctx_);
 
         // Every motion mechanic has asked for (or not asked for) a vignette
         // this frame; turn that into what the renderer draws.
@@ -6369,7 +6439,15 @@ int Application::run(const Config& cfg) {
             // avatar body and every Simulate-phase mechanic already used this
             // rig; the start-of-frame rig would draw the whole body one
             // frame's travel ahead of the camera.
-            const Mat4 rig_render = rig_world_matrix();
+            const Mat4 rig_player = rig_world_matrix();
+            // The avatar pass draws from its own camera: the whole view is
+            // carried from where the headset really is to where the script
+            // wants to look from. Everyone else sees from the headset.
+            const Mat4 rig_render =
+                avatar_verifier_ && real_head_valid
+                    ? rig_player * avatar_verifier_->camera() *
+                          glm::inverse(xr_pose_to_matrix(real_head_pose))
+                    : rig_player;
 
             // One conservative frustum covering BOTH eyes, built from the HMD
             // centre pose with a deliberately padded FOV (Quest 3 is ~110 deg

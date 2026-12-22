@@ -29,6 +29,19 @@
 //      orientation through the rig's measured palm frame, and when the rig
 //      has finger bones the finger targets are pointed here so
 //      builtin.hand_pose curls THESE fingers. No substitute hands are drawn.
+//   6b. The arm bones are rolled the way an elbow holds them: the hinge of
+//      both the upper arm and the forearm lies across the shoulder-elbow-wrist
+//      plane (two_bone_ik::oriented_bone). A shortest-arc swing from the
+//      T-pose leaves up to 150 degrees of leftover roll in the forearm, which
+//      then has to be undone at the wrist.
+//   6c. Turning the palm up or down rolls the FOREARM, not just the wrist:
+//      the hand's twist, measured from thumb-up, is shared over the forearm's
+//      twist joints (added by the avatar_conditioning stage), each by how far
+//      along the forearm it sits (see TwistDistribution.h). The upper arm's
+//      twist joints hand ITS roll back toward the shoulder the same way. A rig
+//      without twist joints takes half of each roll on the bone instead.
+//   6d. An arm whose controller stops tracking is blended, joint by joint,
+//      into the clip that is playing, and out of it again when it returns.
 //   7. Legs: idle/walk/run chosen from the speed the body actually moved.
 //
 // What it does NOT own: fingers (builtin.hand_pose) and where the player is
@@ -36,6 +49,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -43,6 +57,7 @@
 #include "../BuiltinMechanicBase.h"
 #include "../HandRig.h"
 #include "../LocomotionClipSelector.h"
+#include "../TwistDistribution.h"
 #include "../TwoBoneIk.h"
 #include "HeightCalibration.h"
 #include "NeckDrift.h"
@@ -106,10 +121,36 @@ constexpr float kShoulderAssistTau = 0.1f;
  *  then the arm eases back to the clip over the second interval (s). */
 constexpr float kHoldTrackingLossS = 0.3f;
 constexpr float kReleaseToClipS = 0.25f;
+/** A returning controller takes the arm back over this long, and an arm that
+ *  was only held catches up with it over the second (s). */
+constexpr float kReacquireS = 0.15f;
+constexpr float kCatchUpS = 0.1f;
 /** An arm joint moving this far in one frame, in the body's own frame, is a
  *  glitch, not a motion (m); warn about the first few. */
 constexpr float kJointJumpM = 0.25f;
 constexpr int kMaxJumpWarnings = 5;
+
+/** A human forearm turns roughly 85-90 degrees either way from the thumb-up
+ *  pose; past this the twist joints stop following and the rest stays on
+ *  the wrist (degrees). */
+constexpr float kDefaultTwistLimitDeg = 100.0f;
+/** Share of the twist the forearm bone itself takes when the rig has no
+ *  twist joints (an avatar from before avatar_conditioning). */
+constexpr float kDefaultFallbackForearmTwist = 0.5f;
+/** Share of the elbow's roll the upper arm bone takes when it has no twist
+ *  joints to hand it back to the shoulder: half the twist at each end. */
+constexpr float kFallbackUpperRoll = 0.5f;
+/** At most this many twist joints per forearm are driven. */
+constexpr size_t kMaxTwistJoints = 6;
+
+bool name_has_twist(const char* name) {
+    if (name == nullptr) return false;
+    std::string lower;
+    for (const char* c = name; *c != '\0'; ++c) {
+        lower += static_cast<char>(std::tolower(static_cast<unsigned char>(*c)));
+    }
+    return lower.find("twist") != std::string::npos;
+}
 
 float wrap_pi(float a) {
     while (a > kPi) a -= 2.0f * kPi;
@@ -158,6 +199,11 @@ public:
         // it is resolved (see resolve()).
         walk_speed_param_ = p.contains("walk_speed_mps");
         run_speed_param_ = p.contains("run_speed_mps");
+        twist_limit_ = std::clamp(p.value("twist_limit_deg", kDefaultTwistLimitDeg),
+                                  0.0f, 170.0f) *
+                       kPi / 180.0f;
+        fallback_forearm_twist_ = std::clamp(
+            p.value("fallback_forearm_twist", kDefaultFallbackForearmTwist), 0.0f, 1.0f);
         tune_.walk_speed_mps =
             std::clamp(p.value("walk_speed_mps", 1.4f), 0.05f, 20.0f);
         tune_.run_speed_mps = std::clamp(p.value("run_speed_mps", 4.0f),
@@ -192,6 +238,21 @@ public:
     }
 
 private:
+    /** Helper joints that carry a share of a bone's roll. */
+    struct TwistJoints {
+        std::vector<int> joints;
+        /** Fraction of the roll each applies in its own frame. */
+        std::vector<float> share;
+        /** The bone's axis in each joint's own bind frame. */
+        std::vector<Vec3> axis_local;
+        bool empty() const { return joints.empty(); }
+        void clear() {
+            joints.clear();
+            share.clear();
+            axis_local.clear();
+        }
+    };
+
     struct Arm {
         int clavicle{-1};
         int upper{-1};
@@ -206,7 +267,37 @@ private:
         Quat grip_to_wrist{1.0f, 0.0f, 0.0f, 0.0f};
         Vec3 palm_offset_local{0.0f};
 
+        // --- bone roll (see TwoBoneIk.h oriented_bone) ---
+        /** How each bone lay at bind, in model space: its rotation, where it
+         *  points, and the elbow hinge across it. */
+        struct BindBone {
+            Quat rot{1.0f, 0.0f, 0.0f, 0.0f};
+            Vec3 axis{1.0f, 0.0f, 0.0f};
+            Vec3 hinge{0.0f, 0.0f, 1.0f};
+        };
+        BindBone upper_bind{};
+        BindBone fore_bind{};
+        /** Upper-arm axis in the joint's own bind frame, and the roll in the
+         *  middle of its working range, so the angle never wraps inside it. */
+        Vec3 upper_axis_local{1.0f, 0.0f, 0.0f};
+        float upper_roll_centre{0.0f};
+        TwistJoints upper_twist{};
+
+        // --- forearm twist (see TwistDistribution.h) ---
+        bool twist_ready{false};
+        /** Forearm -> hand direction in the forearm's own frame. */
+        Vec3 fore_axis_local{1.0f, 0.0f, 0.0f};
+        /** Hand rotation in the forearm's frame at bind. */
+        Quat hand_rel_bind{1.0f, 0.0f, 0.0f, 0.0f};
+        /** Bind-relative twist of the thumb-up pose (radians). */
+        float twist_neutral{0.0f};
+        TwistJoints fore_twist{};
+
         // --- per-frame state ---
+        float follow{0.0f};  // 0 = the clip owns the arm, 1 = the controller
+        float catch_up_s{0.0f};
+        Vec3 catch_up_pos_local{0.0f};
+        Quat catch_up_rot_local{1.0f, 0.0f, 0.0f, 0.0f};
         float assist_w{0.0f};  // smoothed shoulder-assist weight
         // Last valid controller pose, in the avatar root's frame, so a held
         // arm travels with the body while tracking is lost.
@@ -322,6 +413,9 @@ private:
         // cross-check of the pipeline's measurement.
         facing_ = glm::angleAxis(-yaw_of(fwd_model), Vec3(0.0f, 1.0f, 0.0f));
         forward_model_ = fwd_model;
+        for (int h = 0; h < 2; ++h) {
+            resolve_twist(ctx, avatar, h, arms_[static_cast<size_t>(h)]);
+        }
         if (world.has<CMesh>(avatar) && world.get<CMesh>(avatar).has_model_frame) {
             const float residual_deg = std::abs(glm::degrees(yaw_of(fwd_model)));
             if (residual_deg > 10.0f) {
@@ -430,6 +524,197 @@ private:
         last_rig_yaw_ = body_yaw_;
         have_prev_pivot_ = false;
         resolved_ = true;
+    }
+
+    /** The elbow hinge across a bone that points along ``axis`` at bind.
+     *  In the T- or A-pose every auto-rigger binds to, the elbow folds
+     *  forward. An arm bound pointing forward folds up. */
+    Vec3 bind_hinge(const Vec3& axis) const {
+        Vec3 h = glm::cross(axis, forward_model_);
+        if (glm::length(h) < 0.2f) h = glm::cross(axis, Vec3(0.0f, 1.0f, 0.0f));
+        return glm::normalize(h);
+    }
+
+    /** Twist joints that belong to ``bone`` (not to ``child``, the next real
+     *  joint): any "twist"-named joint whose parents up to the bone are twist
+     *  joints too, so side-by-side and chained rigs both work. Nearest the
+     *  bone's start first. ``bone_share`` is the roll the bone itself shows. */
+    TwistJoints find_twist_joints(MechanicContext& ctx, std::uint32_t avatar, int bone,
+                                  int child, const Vec3& start, const Vec3& axis,
+                                  float len, float bone_share) const {
+        const int n = ctx.skeleton->joint_count(avatar);
+        auto belongs = [&](int j) {
+            for (int depth = 0; depth <= static_cast<int>(kMaxTwistJoints); ++depth) {
+                if (j < 0 || j == child) return false;
+                if (!name_has_twist(ctx.skeleton->joint_name(avatar, j))) return false;
+                const int parent = ctx.skeleton->joint_parent(avatar, j);
+                if (parent == bone) return true;
+                j = parent;
+            }
+            return false;
+        };
+        struct Found {
+            int joint;
+            float u;
+        };
+        std::vector<Found> found;
+        for (int j = 0; j < n; ++j) {
+            if (!belongs(j)) continue;
+            const Vec3 p(ctx.skeleton->joint_bind_model(avatar, j)[3]);
+            found.push_back({j, std::clamp(glm::dot(p - start, axis) / len, 0.0f, 1.0f)});
+        }
+        std::sort(found.begin(), found.end(),
+                  [](const Found& a, const Found& b) { return a.u < b.u; });
+        if (found.size() > kMaxTwistJoints) found.resize(kMaxTwistJoints);
+        TwistJoints out;
+        for (const auto& f : found) {
+            float parent_u = bone_share;
+            const int parent = ctx.skeleton->joint_parent(avatar, f.joint);
+            for (const auto& g : found) {
+                if (g.joint == parent) parent_u = g.u;
+            }
+            out.joints.push_back(f.joint);
+            out.share.push_back(twist::local_share(f.u, parent_u));
+            const Quat own = rot_of(ctx.skeleton->joint_bind_model(avatar, f.joint));
+            out.axis_local.push_back(glm::normalize(glm::inverse(own) * axis));
+        }
+        return out;
+    }
+
+    /** Measure what the arm's roll needs from the bind pose: how each bone
+     *  lies, the thumb-up neutral, and the twist joints. */
+    void resolve_twist(MechanicContext& ctx, std::uint32_t avatar, int h, Arm& arm) {
+        arm.twist_ready = false;
+        arm.fore_twist.clear();
+        arm.upper_twist.clear();
+        if (arm.upper < 0 || arm.fore < 0 || arm.hand < 0) return;
+        const Mat4 upper_bind = ctx.skeleton->joint_bind_model(avatar, arm.upper);
+        const Mat4 fore_bind = ctx.skeleton->joint_bind_model(avatar, arm.fore);
+        const Mat4 hand_bind = ctx.skeleton->joint_bind_model(avatar, arm.hand);
+        const Vec3 shoulder(upper_bind[3]);
+        const Vec3 elbow(fore_bind[3]);
+        const Vec3 wrist(hand_bind[3]);
+        if (arm.upper_len < 1.0e-4f || arm.lower_len < 1.0e-4f) return;
+        arm.upper_bind.rot = rot_of(upper_bind);
+        arm.upper_bind.axis = glm::normalize(elbow - shoulder);
+        arm.upper_bind.hinge = bind_hinge(arm.upper_bind.axis);
+        arm.fore_bind.rot = rot_of(fore_bind);
+        arm.fore_bind.axis = glm::normalize(wrist - elbow);
+        arm.fore_bind.hinge = bind_hinge(arm.fore_bind.axis);
+
+        arm.fore_axis_local =
+            glm::normalize(glm::inverse(arm.fore_bind.rot) * arm.fore_bind.axis);
+        arm.hand_rel_bind =
+            glm::normalize(glm::inverse(arm.fore_bind.rot) * rot_of(hand_bind));
+
+        // Thumb-up is the handshake: with the elbow folded the thumb points
+        // back at the shoulder, so the palm faces along the hinge -- toward
+        // the body on both sides.
+        Vec3 palm_out(0.0f, -1.0f, 0.0f);
+        if (arm.has_fingers) {
+            const Vec3 gx(arm.rig.hand_frame_model[0]);
+            palm_out = (h == 0) ? gx : -gx;
+        }
+        const Vec3 thumb_up_palm = (h == 0) ? arm.fore_bind.hinge : -arm.fore_bind.hinge;
+        arm.twist_neutral =
+            twist::signed_angle_about(palm_out, thumb_up_palm, arm.fore_bind.axis);
+
+        // The upper arm's roll relative to the shoulder, taken in the middle
+        // of its range: reaching straight ahead with the elbow down.
+        arm.upper_axis_local =
+            glm::normalize(glm::inverse(arm.upper_bind.rot) * arm.upper_bind.axis);
+        {
+            const Vec3 ahead = forward_model_;
+            const Vec3 hinge =
+                two_bone_ik::elbow_hinge(ahead, Vec3(0.0f, -1.0f, 0.0f));
+            const Quat model = two_bone_ik::oriented_bone(
+                arm.upper_bind.rot, arm.upper_bind.axis, arm.upper_bind.hinge, ahead, hinge);
+            arm.upper_roll_centre = twist::twist_angle(
+                glm::inverse(arm.upper_bind.rot) * model, arm.upper_axis_local);
+        }
+
+        arm.fore_twist = find_twist_joints(ctx, avatar, arm.fore, arm.hand, elbow,
+                                           arm.fore_bind.axis, arm.lower_len, 0.0f);
+        arm.upper_twist = find_twist_joints(ctx, avatar, arm.upper, arm.fore, shoulder,
+                                            arm.upper_bind.axis, arm.upper_len, 1.0f);
+        arm.twist_ready = true;
+        PTV_INFO(
+            "builtin.avatar_body: {} arm twist joints: forearm {}{}, upper arm {}{}; "
+            "thumb-up is {:.0f} deg from bind",
+            h == 0 ? "left" : "right", arm.fore_twist.joints.size(),
+            arm.fore_twist.empty() ? " (the bone takes a share instead)" : "",
+            arm.upper_twist.joints.size(),
+            arm.upper_twist.empty() ? " (the bone takes a share instead)" : "",
+            glm::degrees(arm.twist_neutral));
+    }
+
+    void apply_twist(std::uint32_t avatar, const TwistJoints& tj, float roll,
+                     MechanicContext& ctx) const {
+        for (size_t i = 0; i < tj.joints.size(); ++i) {
+            ctx.skeleton->set_joint_rotation_from_bind(
+                avatar, tj.joints[i], glm::angleAxis(tj.share[i] * roll, tj.axis_local[i]));
+        }
+    }
+
+    /** Point the upper arm along ``along`` with the elbow hinge on ``hinge``
+     *  and hand its roll back toward the shoulder. */
+    void drive_upper_arm(std::uint32_t avatar, const Arm& arm, const Vec3& along,
+                         const Vec3& hinge, MechanicContext& ctx) const {
+        const Quat want = two_bone_ik::oriented_bone(
+            arm.upper_bind.rot, arm.upper_bind.axis, arm.upper_bind.hinge, along, hinge);
+        set_world_rotation(avatar, arm.upper, want, ctx);
+        const Quat delta =
+            glm::inverse(ctx.skeleton->joint_bind_rotation(avatar, arm.upper)) *
+            ctx.skeleton->joint_local_rotation(avatar, arm.upper);
+        const float roll = twist::unwrap_near(
+            twist::twist_angle(delta, arm.upper_axis_local), arm.upper_roll_centre);
+        if (!std::isfinite(roll)) return;
+        if (!arm.upper_twist.empty()) {
+            apply_twist(avatar, arm.upper_twist, roll, ctx);
+        } else {
+            const Quat eased =
+                glm::angleAxis(-(1.0f - kFallbackUpperRoll) * roll, along) * want;
+            set_world_rotation(avatar, arm.upper, eased, ctx);
+        }
+    }
+
+    /** Share the hand's roll along the forearm. Call after the forearm has
+     *  been placed and BEFORE the hand's world rotation is written: the hand
+     *  is then set relative to the (possibly rolled) forearm, so it still
+     *  lands exactly on the controller. */
+    void distribute_twist(std::uint32_t avatar, const Arm& arm, const Quat& wrist_rot,
+                          MechanicContext& ctx) const {
+        const Quat fore_rot = rot_of(ctx.skeleton->joint_world(avatar, arm.fore));
+        const Quat rel = glm::normalize(glm::inverse(fore_rot) * wrist_rot);
+        if (!finite_quat(rel)) return;
+        const float theta = twist::distributed_twist(
+            rel, arm.hand_rel_bind, arm.fore_axis_local, arm.twist_neutral, twist_limit_);
+        if (!std::isfinite(theta)) return;
+        if (!arm.fore_twist.empty()) {
+            apply_twist(avatar, arm.fore_twist, theta, ctx);
+        } else if (fallback_forearm_twist_ > 0.0f) {
+            // The roll axis runs through the wrist, so the hand does not move.
+            const Quat rolled =
+                fore_rot * glm::angleAxis(fallback_forearm_twist_ * theta, arm.fore_axis_local);
+            set_world_rotation(avatar, arm.fore, glm::normalize(rolled), ctx);
+        }
+    }
+
+    /** Blend every joint this arm wrote toward the clip that is playing.
+     *  Joint by joint in local space, so nothing pops and no roll is left
+     *  behind: the twist joints have no keys and go back to rest. */
+    void blend_to_clip(std::uint32_t avatar, const Arm& arm, float amount,
+                       MechanicContext& ctx) const {
+        auto ease = [&](int joint) {
+            if (joint < 0) return;
+            const Quat now = ctx.skeleton->joint_local_rotation(avatar, joint);
+            const Quat clip = ctx.skeleton->joint_clip_rotation(avatar, joint);
+            const Quat q = glm::normalize(glm::slerp(now, clip, amount));
+            if (finite_quat(q)) ctx.skeleton->set_joint_rotation(avatar, joint, q);
+        };
+        for (const int j : {arm.clavicle, arm.upper, arm.fore, arm.hand}) ease(j);
+        for (const int j : arm.upper_twist.joints) ease(j);
+        for (const int j : arm.fore_twist.joints) ease(j);
     }
 
     /** Grip alignment for a hand with no fingers: the hand points along the
@@ -648,13 +933,15 @@ private:
         const Mat4 root = glm::translate(Mat4(1.0f), rt.position) *
                           glm::mat4_cast(rt.rotation);
         const Mat4 root_inv = glm::inverse(root);
+        // A loading hitch must not play a whole blend in one frame.
+        const float blend_dt = std::min(dt, 1.0f / 30.0f);
         for (int h = 0; h < 2; ++h) {
             auto& arm = arms_[static_cast<size_t>(h)];
             // Set again only when this frame drives the arm to the end.
             const bool had_prev_joints = arm.have_prev_joints;
             arm.have_prev_joints = false;
             if (arm.upper < 0 || arm.fore < 0 || arm.hand < 0) continue;
-            if (arm.upper_len <= 1.0e-4f || arm.lower_len <= 1.0e-4f) continue;
+            if (!arm.twist_ready) continue;
             const auto& hand = input.hands[h];
 
             const float upper_len = arm.upper_len * s;
@@ -663,12 +950,11 @@ private:
             // --- Where the hand should be --------------------------------
             // A tracked controller is the answer. A controller that drops
             // out for a moment is held where it was last seen (moving with
-            // the body), then eased down to the side and handed back to
-            // the clip -- never dropped for single frames, which reads as
-            // the arm blinking out of existence.
+            // the body), then blended back into the clip -- never dropped
+            // for single frames, which reads as the arm blinking out of
+            // existence.
             Vec3 hand_pos;
             Quat hand_rot;
-            float release = 0.0f;  // 0 = full IK, 1 = hand back to the clip
             if (hand.hand_valid && finite_vec(hand.hand_position) &&
                 finite_quat(hand.hand_rotation)) {
                 hand_pos = hand.hand_position;
@@ -683,19 +969,34 @@ private:
                     hand_pos = glm::mix(hand_pos, anchor_pos, anchor_w);
                     hand_rot = glm::normalize(glm::slerp(hand_rot, anchor_rot, anchor_w));
                 }
+                // Back after a gap: travel from where the arm was held.
+                if (arm.have_held && arm.lost_s > 0.0f) {
+                    arm.catch_up_s = kCatchUpS;
+                    arm.catch_up_pos_local = arm.held_pos_local;
+                    arm.catch_up_rot_local = arm.held_rot_local;
+                }
+                if (arm.catch_up_s > 0.0f) {
+                    arm.catch_up_s = std::max(0.0f, arm.catch_up_s - dt);
+                    const float w = arm.catch_up_s / kCatchUpS;
+                    const Vec3 from(root * Vec4(arm.catch_up_pos_local, 1.0f));
+                    hand_pos = glm::mix(hand_pos, from, w);
+                    hand_rot = glm::normalize(glm::slerp(
+                        hand_rot, glm::normalize(rt.rotation * arm.catch_up_rot_local), w));
+                }
                 arm.held_pos_local = Vec3(root_inv * Vec4(hand_pos, 1.0f));
                 arm.held_rot_local =
                     glm::normalize(glm::inverse(rt.rotation) * hand_rot);
                 arm.have_held = true;
                 arm.lost_s = 0.0f;
+                arm.follow = std::min(1.0f, arm.follow + blend_dt / kReacquireS);
             } else {
                 if (!arm.have_held) continue;
                 arm.lost_s += dt;
                 ++arm.held_frames;
-                release = std::clamp((arm.lost_s - kHoldTrackingLossS) /
-                                         kReleaseToClipS,
-                                     0.0f, 1.0f);
-                if (release >= 1.0f) continue;  // the clip owns the arm now
+                if (arm.lost_s > kHoldTrackingLossS) {
+                    arm.follow = std::max(0.0f, arm.follow - blend_dt / kReleaseToClipS);
+                }
+                if (arm.follow <= 0.0f) continue;  // the clip owns the arm now
                 hand_pos = Vec3(root * Vec4(arm.held_pos_local, 1.0f));
                 hand_rot = glm::normalize(rt.rotation * arm.held_rot_local);
             }
@@ -717,15 +1018,6 @@ private:
                                                        Quat(1, 0, 0, 0));
             ctx.skeleton->set_joint_rotation_from_bind(avatar, arm.hand,
                                                        Quat(1, 0, 0, 0));
-
-            if (release > 0.0f) {
-                // Ease towards an arm hanging at the side.
-                const Vec3 sh(ctx.skeleton->joint_world(avatar, arm.upper)[3]);
-                const Vec3 rest =
-                    sh + Vec3(0.0f, -0.92f * (upper_len + lower_len), 0.0f) +
-                    body_yaw * Vec3(0.0f, 0.0f, -0.05f);
-                wrist_target = glm::mix(wrist_target, rest, release);
-            }
 
             // Light shoulder assist on a long reach, so a fully extended arm
             // pulls the shoulder forward instead of dislocating visually.
@@ -752,38 +1044,47 @@ private:
                     2.0f * std::acos(std::clamp(std::abs(delta.w), 0.0f, 1.0f)));
             }
 
-            const Mat4 upper_w = ctx.skeleton->joint_world(avatar, arm.upper);
-            const Vec3 shoulder(upper_w[3]);
+            const Vec3 shoulder(ctx.skeleton->joint_world(avatar, arm.upper)[3]);
             const float side = (h == 0) ? -1.0f : 1.0f;
-            // Elbow bends down, a little back and out, in the body's frame.
-            const Vec3 pole =
-                body_yaw * glm::normalize(Vec3(0.25f * side, -1.0f, 0.45f));
+            // Hand held out in front: elbow down and 20 degrees out. Every
+            // other hand position follows from that (see bend_direction).
+            const Vec3 ahead = body_yaw * glm::normalize(Vec3(0.25f * side, 0.0f, -1.0f));
+            const Vec3 bend_ahead =
+                glm::angleAxis(glm::radians(20.0f) * side, -ahead) *
+                Vec3(0.0f, -1.0f, 0.0f);
+            const Vec3 to_wrist = wrist_target - shoulder;
+            const float reach_m = glm::length(to_wrist);
+            const Vec3 chain = reach_m > 1.0e-3f ? to_wrist / reach_m : ahead;
+            const Vec3 bend = two_bone_ik::bend_direction(chain, ahead, bend_ahead);
             const auto sol = two_bone_ik::solve(shoulder, wrist_target,
-                                                upper_len, lower_len, pole);
+                                                upper_len, lower_len, bend);
             if (!sol.valid) continue;
 
-            // Upper arm: swing its current direction onto shoulder->elbow.
+            // Both bones get a full orientation -- where they point AND which
+            // way the elbow hinges -- so no roll is left to chance.
+            const Vec3 hinge = two_bone_ik::elbow_hinge(chain, bend);
+            drive_upper_arm(avatar, arm, glm::normalize(sol.elbow - shoulder), hinge, ctx);
             {
-                const Vec3 elbow_now(
-                    ctx.skeleton->joint_world(avatar, arm.fore)[3]);
-                const Quat swing = two_bone_ik::rotation_between(
-                    elbow_now - shoulder, sol.elbow - shoulder);
-                set_world_rotation(avatar, arm.upper,
-                                   swing * rot_of(upper_w), ctx);
+                // Re-read the elbow where the new upper arm put it.
+                const Vec3 elbow(ctx.skeleton->joint_world(avatar, arm.fore)[3]);
+                const Vec3 along = sol.wrist - elbow;
+                if (glm::length(along) > 1.0e-4f) {
+                    set_world_rotation(avatar, arm.fore,
+                                       two_bone_ik::oriented_bone(
+                                           arm.fore_bind.rot, arm.fore_bind.axis,
+                                           arm.fore_bind.hinge, glm::normalize(along), hinge),
+                                       ctx);
+                }
             }
-            // Forearm: re-read the elbow where the new upper arm put it.
-            {
-                const Mat4 fore_w = ctx.skeleton->joint_world(avatar, arm.fore);
-                const Vec3 elbow(fore_w[3]);
-                const Vec3 wrist_now(
-                    ctx.skeleton->joint_world(avatar, arm.hand)[3]);
-                const Quat swing = two_bone_ik::rotation_between(
-                    wrist_now - elbow, sol.wrist - elbow);
-                set_world_rotation(avatar, arm.fore, swing * rot_of(fore_w),
-                                   ctx);
-            }
+            // Pronation / supination: roll the forearm with the hand rather
+            // than twisting all of it at the wrist.
+            distribute_twist(avatar, arm, wrist_rot, ctx);
             // Wrist: exactly the controller's orientation.
             set_world_rotation(avatar, arm.hand, wrist_rot, ctx);
+            if (arm.follow < 1.0f) {
+                const float f = arm.follow * arm.follow * (3.0f - 2.0f * arm.follow);
+                blend_to_clip(avatar, arm, 1.0f - f, ctx);
+            }
             // Palm -> elbow, for holds that lie along the forearm (a
             // strapped shield): the real arm, not a guess from the hand.
             if (ctx.hands != nullptr) {
@@ -908,6 +1209,8 @@ private:
     bool height_calibration_{true};
     float eye_height_offset_{0.0f};
     float yaw_deadzone_{0.70f};
+    float twist_limit_{kDefaultTwistLimitDeg * kPi / 180.0f};
+    float fallback_forearm_twist_{kDefaultFallbackForearmTwist};
     bool head_shown_{false};
 
     // --- measured from the rig ---

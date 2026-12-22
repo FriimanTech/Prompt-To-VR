@@ -131,6 +131,10 @@ This stage has no settings of its own; it uses `cmake_generator`, `cmake_generat
 
 Everything above applies to both targets, but Quest is what the budgets are designed around: ASTC KTX2 textures are stored uncompressed in the APK so the engine can memory-map them, `scene_compile` warns for every Quest texture without a KTX2 twin, and the memory fit plus correction loop exist only for Quest. See [`quest-optimization.md`](../../../quest-optimization.md).
 
+### The player avatar's hands
+
+On LOD0 and LOD1 of the player avatar, 13% of the triangles are reserved for each hand (`ptv_glb_optimize --detail-joints LeftHand,RightHand --detail-tris N`). Afterwards the shipped LOD0 is posed and compared with an LOD0 made from Uthana's original; a hand or arm that decimation left worse goes back to Uthana's and the chain is rebuilt. See [`09d_avatar_conditioning`](../09d_avatar_conditioning/README.md).
+
 ## See also
 
 - [`docs/rendering.md`](../../../rendering.md) — budgets, LOD chain, skinned decimation, runtime LOD and culling

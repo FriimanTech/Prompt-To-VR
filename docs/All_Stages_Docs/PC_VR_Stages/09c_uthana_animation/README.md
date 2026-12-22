@@ -1,6 +1,6 @@
 # Stage 9c: Uthana Animation
 
-> **Pipeline position:** after `uthana_motion_plan` → before `asset_normalization`  
+> **Pipeline position:** after `uthana_motion_plan` → before `avatar_conditioning`  
 > **Target:** shared (PC VR and Quest)  
 > **Primary code:** [`apps/orchestrator/ptv_orchestrator/pipeline/stage_uthana_animation.py`](../../../../apps/orchestrator/ptv_orchestrator/pipeline/stage_uthana_animation.py), [`pipeline/uthana/motion_library.py`](../../../../apps/orchestrator/ptv_orchestrator/pipeline/uthana/motion_library.py), [`pipeline/uthana/glb_merge.py`](../../../../apps/orchestrator/ptv_orchestrator/pipeline/uthana/glb_merge.py)  
 > **Primary artifacts:** `assets/<id>/uthana_motions/*.glb`, `assets/<id>/model_animated.glb`, `uthana_animation.json`, `asset_animation.json`

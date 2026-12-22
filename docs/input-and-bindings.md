@@ -111,6 +111,14 @@ mechanic does nothing, and the renderer falls back to the old procedural
 palm-and-wrist blocks. A full-body avatar whose rig stops at the wrist has no
 finger target: its hands follow the controllers but the fingers stay still.
 
+Full curl is 80° at the knuckle, 95° at the middle joint and 62° at the last
+(`FingerCurl.h`). The middle joint leads and the last follows it. How that
+LOOKS on an avatar depends on its finger joints being inside its fingers, which
+Uthana's are not, so the `avatar_conditioning` stage moves them in before the
+avatar ships. A game built before that is fixed with **Refresh player avatar**;
+see
+[`09d_avatar_conditioning`](All_Stages_Docs/PC_VR_Stages/09d_avatar_conditioning/README.md).
+
 A weapon that reacts to the trigger must NOT be coupled to the hand. Both read
 the same `input.hands[h].trigger` scalar, which keeps them synchronised every
 frame with no event plumbing and no ordering dependency between the two

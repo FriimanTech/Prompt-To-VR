@@ -11,6 +11,7 @@ All stages are synchronous and safe to call in a background thread.
 """
 from .context import PipelineContext, StageResult
 from .orchestrator import (
+    refresh_player_avatar,
     resume_from_stage,
     resume_pipeline,
     run_pipeline,
@@ -24,4 +25,5 @@ __all__ = [
     "resume_pipeline",
     "resume_from_stage",
     "run_stage",
+    "refresh_player_avatar",
 ]

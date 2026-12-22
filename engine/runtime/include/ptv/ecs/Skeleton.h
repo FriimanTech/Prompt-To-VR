@@ -75,4 +75,9 @@ void sample_animation_clip(const gltf_mesh_load::AnimationClip& clip,
                            const std::vector<std::uint8_t>& overridden,
                            std::vector<gltf_mesh_load::JointPose>& out_pose);
 
+/** One joint's local rotation in ``clip`` at ``time_s``; ``fallback`` when the
+ *  clip has no rotation channel for it. */
+Quat sample_clip_rotation(const gltf_mesh_load::AnimationClip& clip,
+                          float time_s, int joint, const Quat& fallback);
+
 }  // namespace ptv

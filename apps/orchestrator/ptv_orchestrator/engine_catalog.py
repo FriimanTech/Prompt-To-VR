@@ -703,6 +703,14 @@ _BUILTINS: tuple[CatalogEntry, ...] = (
                 "'auto' (default: scale to the player's eye height) / 'off'"
             ),
             "torso_yaw_deadzone_deg": "float, default 40",
+            "twist_limit_deg": (
+                "float, default 100. How far the forearm rolls with the hand "
+                "either side of thumb-up; the rest stays on the wrist."
+            ),
+            "fallback_forearm_twist": (
+                "float, default 0.5. Share of the roll the forearm bone takes "
+                "on a rig with no forearm twist joints."
+            ),
         },
         inputs=("headset pose", "controller poses", "body velocity"),
         comfort_notes=(

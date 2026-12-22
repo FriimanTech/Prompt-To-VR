@@ -234,6 +234,25 @@ Rig analyze(const ISkeleton& sk, std::uint32_t e, int hand, Resolution* how) {
         if (total > 1e-4f && agree < -0.3f * total) n = -n;
     }
 
+    // avatar_conditioning moves the finger joints into the fingers and leaves
+    // the hand's own grip frame as a marker joint, so the hand (and what it
+    // holds) sits on the controller exactly as it did before. Believe it.
+    Vec3 along = f;
+    int marker = -1;
+    for (const int c : children_of(sk, e, rig.wrist)) {
+        const std::string name = sk.joint_name(e, c);
+        static const std::string kMarker = "GripFrame";
+        if (name.size() > kMarker.size() &&
+            name.compare(name.size() - kMarker.size(), kMarker.size(), kMarker) == 0) {
+            marker = c;
+        }
+    }
+    if (marker >= 0) {
+        const Mat4 g = sk.joint_bind_model(e, marker);
+        n = (rig.hand == 0) ? Vec3(g[0]) : -Vec3(g[0]);
+        along = -Vec3(g[1]);
+    }
+
     // --- Curl axes ----------------------------------------------------------
     for (int fi = 0; fi < kFingers; ++fi) {
         auto& ch = rig.fingers[static_cast<size_t>(fi)];
@@ -268,13 +287,15 @@ Rig analyze(const ISkeleton& sk, std::uint32_t e, int hand, Resolution* how) {
     // little finger to thumb, +Y completing a right-handed frame -- which
     // makes +Y point back along the hand, away from the fingers.
     const Vec3 gx = (rig.hand == 0) ? n : -n;
-    const Vec3 gy = -f;
+    const Vec3 gy = -along;
     const Vec3 gz = glm::normalize(glm::cross(gx, gy));
     const Vec3 knuckles = 0.5f * (i + p);
     const float palm_len = glm::length(knuckles - w);
     // The grip origin is the palm centroid at the palm's surface; the bones
     // run through the middle of the hand, so step toward the palm a little.
-    const Vec3 origin = glm::mix(w, knuckles, 0.5f) + n * (0.12f * palm_len);
+    const Vec3 origin =
+        marker >= 0 ? bind_pos(sk, e, marker)
+                    : glm::mix(w, knuckles, 0.5f) + n * (0.12f * palm_len);
 
     Mat4 H(1.0f);
     H[0] = Vec4(gx, 0.0f);

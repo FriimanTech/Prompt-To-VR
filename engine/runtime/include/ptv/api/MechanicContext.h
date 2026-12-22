@@ -1210,6 +1210,17 @@ public:
     /** Number of joints, or 0. */
     virtual int joint_count(std::uint32_t entity) const = 0;
 
+    /** The rig's own name for ``joint``, or "" when unknown.
+     *
+     *  For recognising helper joints by a naming convention rather than a
+     *  body slot -- a forearm's twist joints are children of the forearm
+     *  with "twist" in their names. Resolve once and cache. */
+    virtual const char* joint_name(std::uint32_t entity, int joint) const {
+        (void)entity;
+        (void)joint;
+        return "";
+    }
+
     /** Index of the joint occupying a canonical body slot, or -1.
      *
      *  This is the resolver every mechanic should use instead of guessing at
@@ -1261,6 +1272,14 @@ public:
     /** ``joint``'s LOCAL rotation as it stands right now. */
     virtual Quat joint_local_rotation(std::uint32_t entity,
                                       int joint) const = 0;
+
+    /** ``joint``'s LOCAL rotation in the clip that is playing, whether or not
+     *  code overrides the joint this frame; its bind rotation when no clip
+     *  plays or the clip does not move it. What a solver blends toward when it
+     *  hands a limb back to the animation. */
+    virtual Quat joint_clip_rotation(std::uint32_t entity, int joint) const {
+        return joint_bind_rotation(entity, joint);
+    }
 
     /** Override ``joint``'s local rotation as ``bind * delta`` for this
      *  frame.

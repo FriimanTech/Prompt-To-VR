@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -39,6 +40,8 @@
 #include "../src/mechanics/builtin/slide/SlideComfort.h"
 #include "../src/mechanics/builtin/avatar_body/NeckDrift.h"
 #include "../src/mechanics/builtin/avatar_body/HeightCalibration.h"
+#include "../src/mechanics/builtin/FingerCurl.h"
+#include "../src/mechanics/builtin/TwistDistribution.h"
 #include "../src/core/NpcRuntime.h"
 #include "../src/core/GameBoards.h"
 #include "../src/core/PlayerParts.h"
@@ -2136,7 +2139,38 @@ public:
     ptv::gltf_mesh_load::SkeletonData sk;
     std::vector<ptv::gltf_mesh_load::JointPose> pose;
 
+    /** Where the entity stands (identity unless a test moves it). */
+    std::function<ptv::Mat4()> root;
+    /** Clip a pose system would be playing, and its clock. */
+    int clip{-1};
+    float clip_s{0.0f};
+    std::vector<std::uint8_t> overridden;
+
     void reset() { pose = sk.bind_pose; }
+
+    /** What the pose system does after Simulate: joints nobody wrote go back
+     *  to bind and then to the clip. */
+    void end_frame() {
+        overridden.resize(pose.size(), 0u);
+        for (size_t j = 0; j < pose.size(); ++j) {
+            if (!overridden[j]) pose[j] = sk.bind_pose[j];
+        }
+        if (clip >= 0) {
+            ptv::sample_animation_clip(sk.clips[static_cast<size_t>(clip)], clip_s,
+                                       overridden, pose);
+        }
+        std::fill(overridden.begin(), overridden.end(), std::uint8_t{0});
+    }
+
+    const char* joint_name(std::uint32_t, int j) const override {
+        return sk.names[static_cast<size_t>(j)].c_str();
+    }
+    ptv::Quat joint_clip_rotation(std::uint32_t e, int j) const override {
+        const ptv::Quat bind = joint_bind_rotation(e, j);
+        return clip < 0 ? bind
+                        : ptv::sample_clip_rotation(sk.clips[static_cast<size_t>(clip)],
+                                                    clip_s, j, bind);
+    }
 
     bool has_skeleton(std::uint32_t) const override {
         return sk.joint_count() > 0;
@@ -2164,7 +2198,7 @@ public:
                    : sk.parents[static_cast<size_t>(j)];
     }
     ptv::Mat4 joint_world(std::uint32_t, int j) const override {
-        return fk(pose, j, false);
+        return root ? root() * fk(pose, j, true) : fk(pose, j, false);
     }
     ptv::Mat4 joint_model(std::uint32_t, int j) const override {
         return fk(pose, j, true);
@@ -2180,14 +2214,15 @@ public:
     }
     void set_joint_rotation_from_bind(std::uint32_t, int j,
                                       const ptv::Quat& d) override {
-        pose[static_cast<size_t>(j)].rotation =
-            glm::normalize(sk.bind_pose[static_cast<size_t>(j)].rotation * d);
+        set_joint_rotation(0, j, sk.bind_pose[static_cast<size_t>(j)].rotation * d);
     }
     int joint_subtree(std::uint32_t, int, int*, int) const override {
         return 0;
     }
     void set_joint_rotation(std::uint32_t, int j, const ptv::Quat& q) override {
         pose[static_cast<size_t>(j)].rotation = glm::normalize(q);
+        if (overridden.size() != pose.size()) overridden.resize(pose.size(), 0u);
+        overridden[static_cast<size_t>(j)] = 1u;
     }
     void set_joint_translation(std::uint32_t, int, const ptv::Vec3&) override {}
     void set_joint_scale(std::uint32_t, int, const ptv::Vec3&) override {}
@@ -2287,6 +2322,33 @@ static int case_hand_asset(const char* glb) {
                     verts.size(), blended);
     }
     return 0;
+}
+
+// The curl itself: full angles inside what a real fist measures, the last
+// joint tied to the middle one, the middle joint ahead of the knuckle on the
+// way, and no joint ever moving backwards.
+static int case_finger_curl() {
+    namespace fc = ptv::finger_curl;
+    const float lo[3] = {79.0f, 87.0f, 52.0f}, hi[3] = {97.0f, 96.0f, 68.0f};
+    for (int s = 0; s < 3; ++s) {
+        const float full = glm::degrees(fc::segment_angle(s, 1.0f));
+        if (full < lo[s] || full > hi[s]) return fail("a full curl is outside a real fist");
+        if (fc::segment_angle(s, 0.0f) != 0.0f) return fail("an open finger is bent");
+        float prev = 0.0f;
+        for (int i = 1; i <= 100; ++i) {
+            const float a = static_cast<float>(i) / 100.0f;
+            const float now = fc::segment_angle(s, a);
+            if (now <= prev) return fail("a finger joint moved backwards while closing");
+            prev = now;
+        }
+    }
+    for (float a : {0.2f, 0.5f, 0.8f}) {
+        const float ratio = fc::segment_angle(2, a) / fc::segment_angle(1, a);
+        if (ratio < 0.6f || ratio > 0.8f) return fail("the last joint is not tied to the middle one");
+        if (fc::segment_angle(1, a) / fc::kFull[1] <= fc::segment_angle(0, a) / fc::kFull[0])
+            return fail("the middle joint does not lead");
+    }
+    return ok("finger curl: real fist angles, middle joint leads, last joint follows it");
 }
 
 // What builtin.hand_pose does, on the real default hands of BOTH sides:
@@ -2788,6 +2850,568 @@ static int case_avatar_anchor() {
         return fail("stripping scale lost the joint's orientation");
     return ok("avatar anchor: neck drift follows the clip within its clamp; "
               "attachment offsets are metres on a 0.01-scaled rig");
+}
+
+// Forearm twist distribution: a turned palm rolls the whole forearm, the
+// wrist band is left with no roll of its own, palm-up never flips, and the
+// fallback (no twist joints) leaves the hand exactly where it was.
+static int case_twist_distribution() {
+    namespace tw = ptv::twist;
+    const ptv::Vec3 axis(1.0f, 0.0f, 0.0f);  // forearm axis, forearm frame
+    const ptv::Vec3 side(0.0f, 1.0f, 0.0f);
+    const float deg = glm::radians(1.0f);
+    const float limit = glm::radians(100.0f);
+
+    // Swing-twist: the twist about the axis is recovered whatever the swing.
+    for (float a : {-2.5f, -0.7f, 0.0f, 0.4f, 1.9f}) {
+        const ptv::Quat twist = glm::angleAxis(a, axis);
+        const ptv::Quat swing = glm::angleAxis(0.6f, side);
+        for (const ptv::Quat& q : {swing * twist, twist * swing}) {
+            if (std::fabs(tw::twist_angle(q, axis) - a) > 1e-4f) {
+                std::fprintf(stderr, "  twist %.4f measured %.4f\n", a,
+                             tw::twist_angle(q, axis));
+                return fail("swing-twist decomposition lost the twist");
+            }
+        }
+    }
+    if (std::fabs(tw::twist_angle(glm::angleAxis(1.2f, side), axis)) > 1e-5f)
+        return fail("a pure swing reported a twist");
+
+    // A forearm somewhere in the world; the hand's bind rotation relative to it.
+    const ptv::Quat fore = glm::normalize(glm::angleAxis(0.8f, ptv::Vec3(0.3f, 0.9f, 0.1f)));
+    const ptv::Quat hand_bind = glm::angleAxis(0.35f, ptv::Vec3(0.0f, 0.0f, 1.0f));
+    const float us[3] = {1.0f / 3.0f, 2.0f / 3.0f, 1.0f};
+
+    // Within the human range: each twist joint takes its share, and the last
+    // one (at the wrist) carries the hand's whole roll, so the skin blended
+    // between it and the hand sees none -- no candy wrapper.
+    {
+        const float user = glm::radians(60.0f);
+        const ptv::Quat wrist = fore * glm::angleAxis(user, axis)
+                                * glm::angleAxis(0.3f, side) * hand_bind;
+        const float theta = tw::distributed_twist(glm::inverse(fore) * wrist, hand_bind,
+                                                  axis, 0.0f, limit);
+        if (std::fabs(theta - user) > 1e-3f) {
+            std::fprintf(stderr, "  user roll %.2f deg, distributed %.2f deg\n",
+                         glm::degrees(user), glm::degrees(theta));
+            return fail("the distributed twist is not the hand's roll");
+        }
+        for (float u : us) {
+            const ptv::Quat joint = fore * glm::angleAxis(u * theta, axis);
+            const float measured = tw::twist_angle(glm::inverse(fore) * joint, axis);
+            if (std::fabs(measured - u * user) > 1e-3f)
+                return fail("a twist joint did not take its share of the roll");
+        }
+        const ptv::Quat last = fore * glm::angleAxis(us[2] * theta, axis);
+        const float residual = tw::twist_angle(
+            glm::inverse(last) * wrist * glm::inverse(hand_bind), axis);
+        if (std::fabs(residual) > 1e-3f) {
+            std::fprintf(stderr, "  residual wrist roll %.3f deg\n", glm::degrees(residual));
+            return fail("the wrist band was left to twist on its own");
+        }
+    }
+
+    // Chained twist joints (Twist02 under Twist01) still end up at their
+    // positions' share in the world.
+    {
+        float parent_u = 0.0f, world = 0.0f;
+        for (float u : us) {
+            world += tw::local_share(u, parent_u);
+            if (std::fabs(world - u) > 1e-6f) return fail("chained twist shares do not add up");
+            parent_u = u;
+        }
+        // An upper arm rolls fully with the elbow; its twist joints roll back.
+        if (tw::local_share(0.0f, 1.0f) != -1.0f || tw::local_share(0.5f, 1.0f) != -0.5f)
+            return fail("upper-arm twist joints do not hand the roll back to the shoulder");
+    }
+
+    // Palm down -> thumb up -> palm up, bind palm-down so the handshake pose
+    // is +90 degrees: smooth all the way, never past the limit, no flip.
+    {
+        const float neutral = glm::radians(90.0f);
+        float prev = 0.0f;
+        bool first = true;
+        for (int d = -60; d <= 250; ++d) {
+            const float user = static_cast<float>(d) * deg;
+            const ptv::Quat wrist = fore * glm::angleAxis(user, axis) * hand_bind;
+            const float theta = tw::distributed_twist(glm::inverse(fore) * wrist, hand_bind,
+                                                      axis, neutral, limit);
+            if (!std::isfinite(theta)) return fail("non-finite twist");
+            if (!first && std::fabs(theta - prev) > 1.5f * deg) {
+                std::fprintf(stderr, "  jump of %.1f deg at a roll of %d deg\n",
+                             glm::degrees(theta - prev), d);
+                return fail("the forearm flipped while the palm turned");
+            }
+            if (std::fabs(theta - neutral) > limit + 1e-4f)
+                return fail("the forearm twisted past its limit");
+            if (d == 180 && (theta < glm::radians(165.0f) || theta > glm::radians(180.5f))) {
+                std::fprintf(stderr, "  palm up: forearm twist %.1f deg\n", glm::degrees(theta));
+                return fail("palm up did not roll the forearm");
+            }
+            prev = theta;
+            first = false;
+        }
+    }
+
+    // Fallback (no twist joints): the forearm itself takes a share. The roll
+    // axis runs through the wrist, so the hand stays exactly where it was and
+    // its world rotation is still the controller's.
+    {
+        const ptv::Vec3 elbow(0.2f, 1.3f, -0.1f);
+        const ptv::Vec3 hand_offset = axis * 0.27f;
+        const ptv::Quat rolled = fore * glm::angleAxis(0.5f * glm::radians(120.0f), axis);
+        const ptv::Vec3 before = elbow + fore * hand_offset;
+        const ptv::Vec3 after = elbow + rolled * hand_offset;
+        if (glm::length(after - before) > 1e-5f)
+            return fail("the fallback forearm roll moved the wrist");
+        const ptv::Quat wrist = glm::angleAxis(0.9f, ptv::Vec3(0.0f, 0.6f, 0.8f));
+        const ptv::Quat hand_local = glm::inverse(rolled) * wrist;
+        if (1.0f - std::fabs(glm::dot(glm::normalize(rolled * hand_local), wrist)) > 1e-5f)
+            return fail("the hand left the controller after the forearm rolled");
+    }
+
+    // Handing the arm back to the clip fades the twist out completely.
+    {
+        const ptv::Quat wrist = fore * glm::angleAxis(1.0f, axis) * hand_bind;
+        const float theta = tw::distributed_twist(glm::inverse(fore) * wrist, hand_bind,
+                                                  axis, 0.0f, limit);
+        float last = std::fabs(theta);
+        for (float fade = 1.0f; fade >= -1e-6f; fade -= 0.125f) {
+            const float t = theta * std::clamp(fade, 0.0f, 1.0f);
+            if (std::fabs(t) > last + 1e-6f) return fail("the twist grew while releasing");
+            last = std::fabs(t);
+        }
+        if (last > 1e-6f) return fail("a released arm kept its twist");
+    }
+
+    if (std::fabs(tw::soft_clamp(glm::radians(400.0f), limit)) > limit + 1e-5f)
+        return fail("soft clamp exceeded its limit");
+    return ok("twist distribution: swing-twist exact, joints share the roll, "
+              "no wrist residual, palm-up continuous, fallback keeps the wrist");
+}
+
+namespace {
+
+/** A player standing still at the origin, looking down -Z. */
+class StillLocomotion final : public ptv::ILocomotion {
+public:
+    ptv::LocomotionTunables t{};
+    ptv::Vec3 head{0.0f, 1.65f, 0.0f};
+    ptv::Vec3 position() const override { return ptv::Vec3(0.0f); }
+    float yaw_radians() const override { return 0.0f; }
+    void translate(const ptv::Vec3&) override {}
+    void move_horizontal(const ptv::Vec3&) override {}
+    bool is_grounded() const override { return true; }
+    void jump(float) override {}
+    void set_vertical_mode(ptv::VerticalMode) override {}
+    ptv::VerticalMode vertical_mode() const override { return ptv::VerticalMode::Grounded; }
+    ptv::Vec3 body_position() const override { return ptv::Vec3(0.0f); }
+    ptv::Vec3 head_position() const override { return head; }
+    ptv::Quat head_rotation() const override { return ptv::Quat(1, 0, 0, 0); }
+    ptv::TurnMode turn_mode() const override { return ptv::TurnMode{}; }
+    void set_turn_mode(ptv::TurnMode) override {}
+    void declare_mode_available(ptv::LocomotionMode) override {}
+    bool mode_available(ptv::LocomotionMode) const override { return false; }
+    void declare_turn_available(ptv::TurnMode) override {}
+    bool turn_available(ptv::TurnMode) const override { return false; }
+    void rotate_yaw(float) override {}
+    void teleport_to(const ptv::Vec3&) override {}
+    ptv::LocomotionMode active_mode() const override { return ptv::LocomotionMode{}; }
+    void set_active_mode(ptv::LocomotionMode) override {}
+    bool input_locked() const override { return false; }
+    void set_input_lock(const char*, bool) override {}
+    const ptv::LocomotionTunables& tunables() const override { return t; }
+    void set_reference_frame(std::uint32_t, const char*) override {}
+    void clear_reference_frame() override {}
+    std::uint32_t reference_frame() const override { return 0xFFFFFFFFu; }
+    void set_player_scale(float) override {}
+    float player_scale() const override { return 1.0f; }
+};
+
+/** Add twist joints the way avatar_conditioning does: children of ``bone`` at
+ *  ``us`` along it. */
+void add_twist_joints(ptv::gltf_mesh_load::SkeletonData& sk, int bone, int child,
+                      std::initializer_list<float> us) {
+    int i = 0;
+    for (const float u : us) {
+        const int j = static_cast<int>(sk.joint_count());
+        ptv::gltf_mesh_load::JointPose p;
+        p.translation = sk.bind_pose[static_cast<size_t>(child)].translation * u;
+        sk.names.push_back(sk.names[static_cast<size_t>(bone)] + "Twist" +
+                           std::to_string(++i));
+        sk.name_to_joint[sk.names.back()] = j;
+        sk.parents.push_back(bone);
+        sk.order.push_back(j);
+        sk.bind_pose.push_back(p);
+        sk.inverse_bind.push_back(ptv::Mat4(1.0f));
+    }
+}
+
+ptv::Quat pure_rot(const ptv::Mat4& m) {
+    ptv::Mat3 r(m);
+    for (int c = 0; c < 3; ++c) r[c] = glm::normalize(r[c]);
+    return glm::normalize(glm::quat_cast(r));
+}
+float angle_between(const ptv::Quat& a, const ptv::Quat& b) {
+    return glm::degrees(2.0f * std::acos(std::clamp(std::fabs(glm::dot(a, b)), 0.0f, 1.0f)));
+}
+
+}  // namespace
+
+// The real builtin.avatar_body solving a real Uthana skeleton: the hand is on
+// the controller, the forearm rolls with the palm from thumb-up wherever the
+// arm points, turning the palm never moves the elbow, nothing flips along a
+// moving path, and losing and regaining tracking blends to the clip and back.
+static int case_avatar_arm(const char* glb) {
+    namespace tw = ptv::twist;
+    constexpr float kDt = 1.0f / 72.0f;
+    for (const bool twisted : {true, false}) {
+        TestSkeleton ts;
+        std::string err;
+        if (!ptv::gltf_mesh_load::load_glb_skeleton(glb, 0.0f, ts.sk, err)) {
+            std::fprintf(stderr, "[fail] load_glb_skeleton: %s\n", err.c_str());
+            return 1;
+        }
+        struct Side {
+            int clav, upper, fore, hand;
+            ptv::hand_rig::Rig rig;
+            std::vector<int> upper_tw, fore_tw;
+        };
+        std::array<Side, 2> sides{};
+        for (int h = 0; h < 2; ++h) {
+            const std::string sfx = ptv::body_side_suffix(h);
+            auto slot = [&](const char* s) { return ts.joint_for_slot(0, (s + sfx).c_str()); };
+            auto& s = sides[static_cast<size_t>(h)];
+            s.clav = slot("shoulder");
+            s.upper = slot("upper_arm");
+            s.fore = slot("forearm");
+            s.hand = slot("hand");
+            if (s.upper < 0 || s.fore < 0 || s.hand < 0) return fail("fixture has no arm");
+            if (twisted) {
+                const int a = static_cast<int>(ts.sk.joint_count());
+                add_twist_joints(ts.sk, s.upper, s.fore, {0.0f, 0.5f});
+                s.upper_tw = {a, a + 1};
+                add_twist_joints(ts.sk, s.fore, s.hand, {1.0f / 3.0f, 2.0f / 3.0f, 1.0f});
+                s.fore_tw = {a + 2, a + 3, a + 4};
+            }
+        }
+        ts.reset();
+        for (int h = 0; h < 2; ++h) {
+            sides[static_cast<size_t>(h)].rig = ptv::hand_rig::analyze(ts, 0, h);
+            if (!sides[static_cast<size_t>(h)].rig.valid) return fail("fixture has no fingers");
+        }
+
+        // Conditioning moves the knuckles but leaves the grip as a marker:
+        // the hand must sit on the controller exactly as before.
+        if (twisted) {
+            for (int h = 0; h < 2; ++h) {
+                const auto& s = sides[static_cast<size_t>(h)];
+                TestSkeleton moved;
+                moved.sk = ts.sk;
+                const ptv::Mat4 wrist = ts.joint_bind_model(0, s.hand);
+                const ptv::Mat4 local = glm::inverse(wrist) * s.rig.hand_frame_model;
+                const int j = static_cast<int>(moved.sk.joint_count());
+                // Bone translations are in the rig's own units under its scale.
+                const float unit = glm::length(ptv::Vec3(ts.joint_world(0, s.hand)[0]));
+                ptv::gltf_mesh_load::JointPose p;
+                p.translation = ptv::Vec3(local[3]) / unit;
+                p.rotation = pure_rot(local);
+                moved.sk.names.push_back("HandGripFrame");
+                moved.sk.parents.push_back(s.hand);
+                moved.sk.order.push_back(j);
+                moved.sk.bind_pose.push_back(p);
+                moved.sk.inverse_bind.push_back(ptv::Mat4(1.0f));
+                for (int f = 1; f < 5; ++f) {
+                    const int k = s.rig.fingers[static_cast<size_t>(f)].segments[0].joint;
+                    moved.sk.bind_pose[static_cast<size_t>(k)].translation +=
+                        ptv::Vec3(0.02f, 0.03f, -0.02f * static_cast<float>(f)) / unit;
+                }
+                moved.reset();
+                const auto rig = ptv::hand_rig::analyze(moved, 0, h);
+                const float turn = angle_between(rig.grip_to_wrist_rot, s.rig.grip_to_wrist_rot);
+                const float shift = glm::length(rig.palm_offset_wrist_local -
+                                                s.rig.palm_offset_wrist_local);
+                if (!rig.valid || turn > 0.1f || shift > 1e-4f) {
+                    std::fprintf(stderr, "  grip turned %.2f deg, moved %.2f mm\n", turn,
+                                 1000.0f * shift);
+                    return fail("moving the knuckles moved the hand on the controller");
+                }
+            }
+        }
+
+        ptv::World world;
+        const auto e = world.registry().create();
+        const auto self = static_cast<std::uint32_t>(e);
+        world.registry().emplace<ptv::CTransform>(e);
+        world.registry().emplace<ptv::CTag>(e).tags.push_back("player_avatar");
+        ts.root = [&]() {
+            const auto& t = world.registry().get<ptv::CTransform>(e).t;
+            return glm::translate(ptv::Mat4(1.0f), t.position) * glm::mat4_cast(t.rotation) *
+                   glm::scale(ptv::Mat4(1.0f), ptv::Vec3(t.scale));
+        };
+        StillLocomotion loco;
+        ptv::MechanicContext ctx{};
+        ctx.locomotion = &loco;
+        ctx.skeleton = &ts;
+        auto mech = ptv::MechanicRegistry::get().make_mechanic("builtin.avatar_body");
+        if (!mech) return fail("builtin.avatar_body is not registered");
+        mech->on_attach(world, self, {{"height_calibration", "off"}, {"leg_animation", false}}, ctx);
+
+        ptv::InputSnapshot in{};
+        in.head_valid = true;
+        in.head_position = loco.head;
+        auto frame = [&]() {
+            mech->on_update(world, self, kDt, in, ctx);
+        };
+        auto pos = [&](int j) { return ptv::Vec3(ts.joint_world(self, j)[3]); };
+        auto rot = [&](int j) { return pure_rot(ts.joint_world(self, j)); };
+        // Put a hand's wrist at ``w`` with world rotation ``q``.
+        auto hold = [&](int h, const ptv::Vec3& w, const ptv::Quat& q) {
+            const auto& rig = sides[static_cast<size_t>(h)].rig;
+            in.hands[h].hand_valid = true;
+            in.hands[h].hand_rotation = glm::normalize(q * glm::inverse(rig.grip_to_wrist_rot));
+            in.hands[h].hand_position = w + q * rig.palm_offset_wrist_local;
+        };
+        // Wrist rotation for a hand straight along the forearm, turned
+        // ``roll`` from thumb-up (positive = palm up), read off the solved arm.
+        auto wrist_for = [&](int h, float roll) {
+            const auto& s = sides[static_cast<size_t>(h)];
+            const ptv::Vec3 u = glm::normalize(pos(s.fore) - pos(s.upper));
+            const ptv::Vec3 f = glm::normalize(pos(s.hand) - pos(s.fore));
+            const ptv::Vec3 hinge = glm::normalize(glm::cross(u, f));
+            // Out of the palm, thumb-up: toward the body.
+            const ptv::Vec3 up_palm = glm::normalize(-u + f * glm::dot(u, f));
+            const ptv::Vec3 n0 = (h == 0) ? hinge : -hinge;
+            const ptv::Vec3 n = std::cos(roll) * n0 + std::sin(roll) * up_palm;
+            const ptv::Vec3 gx = (h == 0) ? n : -n;
+            const ptv::Quat grip = pure_rot(ptv::Mat4(
+                ptv::Mat3(gx, -f, glm::cross(gx, -f))));
+            return glm::normalize(grip * s.rig.grip_to_wrist_rot);
+        };
+        for (int h = 0; h < 2; ++h) {
+            hold(h, ptv::Vec3(h == 0 ? -0.2f : 0.2f, 1.1f, -0.35f), ptv::Quat(1, 0, 0, 0));
+        }
+        for (int i = 0; i < 30; ++i) { frame(); ts.end_frame(); }
+
+        // --- Workspace x palm roll ----------------------------------------
+        float worst_pos = 0.0f, worst_rot = 0.0f, worst_wrist = 0.0f, worst_elbow = 0.0f;
+        float worst_shoulder = 0.0f, worst_neutral = 0.0f;
+        int poses = 0;
+        for (int h = 0; h < 2; ++h) {
+            auto& s = sides[static_cast<size_t>(h)];
+            const float side = h == 0 ? -1.0f : 1.0f;
+            const float len = glm::length(pos(s.fore) - pos(s.upper)) +
+                              glm::length(pos(s.hand) - pos(s.fore));
+            for (float x : {-0.15f, 0.05f, 0.25f, 0.45f})
+            for (float y : {0.75f, 1.0f, 1.25f, 1.5f, 1.75f})
+            for (float z : {-0.15f, -0.3f, -0.45f}) {
+                const ptv::Vec3 w(side * x, y, z);
+                ts.reset();
+                hold(h, w, rot(s.hand));
+                for (int i = 0; i < 120; ++i) frame();  // the shoulder assist settles
+                const float reach = glm::length(w - pos(s.upper));
+                if (reach > 0.95f * len || reach < 0.35f * len) continue;
+                ++poses;
+                ptv::Vec3 elbow0(0.0f);
+                for (int d = -90; d <= 90; d += 15) {
+                    const ptv::Quat q = wrist_for(h, glm::radians(static_cast<float>(d)));
+                    hold(h, w, q);
+                    frame();
+                    worst_pos = std::max(worst_pos, glm::length(pos(s.hand) - w));
+                    worst_rot = std::max(worst_rot, angle_between(rot(s.hand), q));
+                    if (d == -90) elbow0 = pos(s.fore);
+                    worst_elbow = std::max(worst_elbow, glm::length(pos(s.fore) - elbow0));
+                    if (!twisted) continue;
+                    // Roll left between the last twist joint and the hand.
+                    const ptv::Vec3 axis = glm::normalize(
+                        glm::inverse(rot(s.fore_tw[2])) * (pos(s.hand) - pos(s.fore)));
+                    const ptv::Quat rel0 = glm::inverse(pure_rot(
+                        ts.joint_bind_model(0, s.fore_tw[2]))) *
+                        pure_rot(ts.joint_bind_model(0, s.hand));
+                    const ptv::Quat rel = glm::inverse(rot(s.fore_tw[2])) * rot(s.hand);
+                    const float left = std::fabs(glm::degrees(
+                        tw::twist_angle(glm::normalize(rel * glm::inverse(rel0)), axis)));
+                    worst_wrist = std::max(worst_wrist, left);
+                    // How far the forearm rolled at thumb-up. The hand is in
+                    // its natural pose, so this is a small, constant number.
+                    if (d == 0) {
+                        worst_neutral = std::max(worst_neutral, std::fabs(glm::degrees(
+                            tw::twist_angle(glm::normalize(
+                                glm::inverse(ts.sk.bind_pose[static_cast<size_t>(s.fore_tw[2])].rotation) *
+                                ts.pose[static_cast<size_t>(s.fore_tw[2])].rotation),
+                                glm::normalize(glm::inverse(pure_rot(ts.joint_bind_model(0, s.fore_tw[2]))) *
+                                               ptv::Vec3(ts.joint_bind_model(0, s.hand)[3] -
+                                                         ts.joint_bind_model(0, s.fore)[3]))))));
+                    }
+                    // The skin at the shoulder keeps the clavicle's roll.
+                    const ptv::Quat d0 = glm::inverse(ts.sk.bind_pose[static_cast<size_t>(s.upper)].rotation) *
+                        ts.pose[static_cast<size_t>(s.upper)].rotation *
+                        ts.pose[static_cast<size_t>(s.upper_tw[0])].rotation;
+                    const ptv::Vec3 ua = glm::normalize(
+                        glm::inverse(pure_rot(ts.joint_bind_model(0, s.upper))) *
+                        ptv::Vec3(ts.joint_bind_model(0, s.fore)[3] - ts.joint_bind_model(0, s.upper)[3]));
+                    worst_shoulder = std::max(worst_shoulder,
+                        std::fabs(glm::degrees(tw::twist_angle(glm::normalize(d0), ua))));
+                }
+            }
+        }
+        std::printf("  %s: %d arm poses x 13 palm rolls: hand off by %.2f mm / %.2f deg, "
+                    "elbow moved %.2f mm by palm roll, wrist residual %.1f deg, "
+                    "thumb-up forearm roll %.1f deg, shoulder roll %.2f deg\n",
+                    twisted ? "twist joints" : "no twist joints", poses, 1000.0f * worst_pos,
+                    worst_rot, 1000.0f * worst_elbow, worst_wrist, worst_neutral, worst_shoulder);
+        if (poses < 40) return fail("too few reachable arm poses to mean anything");
+        if (worst_pos > 0.001f) return fail("the hand is not on the controller");
+        if (worst_rot > 0.2f) return fail("the hand is not turned like the controller");
+        if (worst_elbow > 0.001f) return fail("turning the palm moved the elbow");
+        if (twisted && worst_wrist > 12.0f) return fail("too much roll is left on the wrist");
+        if (twisted && worst_neutral > 30.0f) return fail("thumb-up is not the forearm's neutral");
+        if (twisted && worst_shoulder > 0.5f) return fail("the shoulder skin is rolled");
+
+        // --- Where the elbow goes ------------------------------------------
+        for (int h = 0; h < 2; ++h) {
+            const auto& s = sides[static_cast<size_t>(h)];
+            const float side = h == 0 ? -1.0f : 1.0f;
+            struct Want { const char* pose; ptv::Vec3 wrist; ptv::Vec3 bend; };
+            for (const Want& c : {
+                     Want{"in front", {0.05f, -0.15f, -0.4f}, {0.0f, -1.0f, 0.0f}},
+                     Want{"at the hip holster", {0.12f, -0.42f, 0.12f}, {0.0f, 0.3f, 1.0f}},
+                     Want{"overhead", {0.1f, 0.4f, -0.1f}, {0.0f, 0.0f, -1.0f}},
+                     Want{"across the chest", {-0.25f, -0.1f, -0.25f}, {0.0f, -1.0f, 0.0f}}}) {
+                for (int i = 0; i < 120; ++i) {
+                    hold(h, pos(s.upper) + ptv::Vec3(side * c.wrist.x, c.wrist.y, c.wrist.z),
+                         rot(s.hand));
+                    frame();
+                }
+                const ptv::Vec3 chain = glm::normalize(pos(s.hand) - pos(s.upper));
+                ptv::Vec3 off = pos(s.fore) - pos(s.upper);
+                off -= chain * glm::dot(off, chain);
+                const float agree = glm::dot(glm::normalize(off), glm::normalize(c.bend));
+                if (agree < 0.6f) {
+                    std::fprintf(stderr, "  hand %s: elbow goes %.2f %.2f %.2f\n", c.pose, off.x,
+                                 off.y, off.z);
+                    return fail("the elbow bends an unnatural way");
+                }
+            }
+        }
+
+        // --- Moving path: no joint flips ----------------------------------
+        float worst_step = 0.0f, worst_elbow_step = 0.0f;
+        const char* where = "";
+        ptv::Vec3 at(0.0f);
+        for (int h = 0; h < 2; ++h) {
+            auto& s = sides[static_cast<size_t>(h)];
+            const float side = h == 0 ? -1.0f : 1.0f;
+            std::vector<int> joints = {s.clav, s.upper, s.fore, s.hand};
+            joints.insert(joints.end(), s.upper_tw.begin(), s.upper_tw.end());
+            joints.insert(joints.end(), s.fore_tw.begin(), s.fore_tw.end());
+            std::vector<ptv::Quat> prev;
+            ptv::Vec3 prev_elbow(0.0f), prev_w(0.0f);
+            // A slow Lissajous sweep: down past the hip, across the chest,
+            // overhead and out to the side (~1 cm per frame).
+            for (int i = 0; i < 6000; ++i) {
+                const float t = static_cast<float>(i) * 0.02f;
+                const ptv::Vec3 sh = pos(s.upper);
+                ptv::Vec3 w = sh + ptv::Vec3(side * (0.12f + 0.28f * std::sin(0.71f * t)),
+                                                   -0.12f + 0.36f * std::sin(0.53f * t + 1.0f),
+                                                   -0.22f + 0.26f * std::cos(0.37f * t));
+                // Never inside the player: in front of the chest when across
+                // the body, and off the shoulder joint itself.
+                const float across = std::clamp(1.0f - side * (w.x - sh.x) / 0.15f, 0.0f, 1.0f);
+                w.z -= across * std::max(0.0f, w.z - (sh.z - 0.2f));
+                if (glm::length(w - sh) < 0.2f) w = sh + 0.2f * glm::normalize(w - sh);
+                // Keep the hand's speed human: 3 m/s at most.
+                if (i > 0) {
+                    const float step = glm::length(w - prev_w);
+                    if (step > 0.04f) w = prev_w + (w - prev_w) * (0.04f / step);
+                }
+                prev_w = w;
+                hold(h, w, wrist_for(h, glm::radians(80.0f * std::sin(0.31f * t))));
+                frame();
+                if (i > 60) {
+                    for (size_t k = 0; k < joints.size(); ++k) {
+                        const float a = angle_between(rot(joints[k]), prev[k]);
+                        if (a > worst_step) {
+                            worst_step = a;
+                            where = ts.joint_name(0, joints[k]);
+                            at = w - sh;
+                        }
+                    }
+                    worst_elbow_step = std::max(worst_elbow_step,
+                                                glm::length(pos(s.fore) - prev_elbow));
+                }
+                prev.clear();
+                for (const int j : joints) prev.push_back(rot(j));
+                prev_elbow = pos(s.fore);
+            }
+        }
+        std::printf("  moving path: largest turn in one frame %.1f deg (%s, wrist %.2f %.2f %.2f "
+                    "from the shoulder), elbow %.1f mm\n", worst_step, where, at.x, at.y, at.z,
+                    1000.0f * worst_elbow_step);
+        if (worst_step > 20.0f) return fail("an arm joint flipped along a smooth path");
+        if (worst_elbow_step > 0.06f) return fail("the elbow jumped along a smooth path");
+
+        // --- Clip -> controller -> clip -> controller ----------------------
+        if (ts.sk.clips.empty()) return fail("fixture has no clip");
+        ts.clip = 0;
+        ts.clip_s = 0.2f;
+        auto& s = sides[1];
+        std::vector<int> joints = {s.clav, s.upper, s.fore, s.hand};
+        joints.insert(joints.end(), s.upper_tw.begin(), s.upper_tw.end());
+        joints.insert(joints.end(), s.fore_tw.begin(), s.fore_tw.end());
+        const ptv::Vec3 w1(0.25f, 1.2f, -0.35f), w2(0.05f, 1.35f, -0.4f);
+        hold(1, w1, rot(s.hand));
+        for (int i = 0; i < 40; ++i) { frame(); ts.end_frame(); }
+        hold(1, w1, wrist_for(1, glm::radians(80.0f)));
+        for (int i = 0; i < 40; ++i) { frame(); ts.end_frame(); }
+        std::vector<ptv::Quat> prev;
+        for (const int j : joints) prev.push_back(ts.pose[static_cast<size_t>(j)].rotation);
+        float pop = 0.0f;
+        auto run = [&](int frames) {
+            for (int i = 0; i < frames; ++i) {
+                ts.clip_s = std::fmod(ts.clip_s + kDt, ts.sk.clips[0].duration);
+                frame();
+                ts.end_frame();
+                for (size_t k = 0; k < joints.size(); ++k) {
+                    const ptv::Quat now = ts.pose[static_cast<size_t>(joints[k])].rotation;
+                    pop = std::max(pop, angle_between(now, prev[k]));
+                    prev[k] = now;
+                }
+            }
+        };
+        in.hands[1].hand_valid = false;
+        run(60);
+        float leftover = 0.0f;
+        for (const int j : joints) {
+            leftover = std::max(leftover, angle_between(
+                ts.pose[static_cast<size_t>(j)].rotation, ts.joint_clip_rotation(0, j)));
+        }
+        const float out_pop = pop;
+        pop = 0.0f;
+        const ptv::Quat q2 = glm::angleAxis(0.4f, ptv::Vec3(0, 1, 0)) * rot(s.hand);
+        hold(1, w2, q2);
+        run(60);
+        const float back_pop = pop;
+        const float lag = glm::length(pos(s.hand) - w2);
+        frame();
+        const float back = glm::length(pos(s.hand) - w2);
+        std::printf("  hand after the clip moved the spine: %.2f mm; reach %.2f\n", 1000.0f*lag, glm::length(w2-pos(s.upper))/(glm::length(pos(s.fore)-pos(s.upper))+glm::length(pos(s.hand)-pos(s.fore))));
+        // A short drop-out, and the hand is somewhere else when it returns.
+        in.hands[1].hand_valid = false;
+        run(10);
+        pop = 0.0f;
+        hold(1, w1, q2);
+        run(30);
+        std::printf("  tracking lost and back: largest turn in one frame %.1f / %.1f / %.1f deg, "
+                    "%.3f deg left in the clip, hand back within %.2f mm\n", out_pop, back_pop,
+                    pop, leftover, 1000.0f * back);
+        if (std::max(out_pop, std::max(back_pop, pop)) > 25.0f)
+            return fail("the arm popped when tracking changed");
+        if (leftover > 0.05f) return fail("a released arm kept some of its pose or twist");
+        if (back > 0.001f) return fail("the hand did not return to the controller");
+    }
+    return ok("avatar arm: on the controller, rolls from the elbow, never flips, "
+              "hands over to the clip and back");
 }
 
 // The avatar is sized to the player STANDING: not while the headset goes on
@@ -6802,6 +7426,9 @@ int main(int argc, char** argv) {
     if (what == "player_self_push") return case_player_self_push();
     if (what == "sprint_gate") return case_sprint_gate();
     if (what == "avatar_anchor") return case_avatar_anchor();
+    if (what == "twist_distribution") return case_twist_distribution();
+    if (what == "finger_curl") return case_finger_curl();
+    if (what == "avatar_arm" && argc >= 3) return case_avatar_arm(argv[2]);
     if (what == "height_calibration") return case_height_calibration();
     if (what == "arm_assist") return case_arm_assist();
     if (what == "teleport_pitch") return case_teleport_pitch();

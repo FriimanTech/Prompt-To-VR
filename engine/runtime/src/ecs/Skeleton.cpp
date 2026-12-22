@@ -141,6 +141,18 @@ void sample_animation_clip(const gltf_mesh_load::AnimationClip& clip,
     }
 }
 
+Quat sample_clip_rotation(const gltf_mesh_load::AnimationClip& clip,
+                          float time_s, int joint, const Quat& fallback) {
+    JointPose p;
+    p.rotation = fallback;
+    for (const auto& ch : clip.channels) {
+        if (ch.joint == joint && ch.path == AnimPath::Rotation) {
+            sample_channel(ch, time_s, p);
+        }
+    }
+    return p.rotation;
+}
+
 void tick_animators(World& world, float dt) {
     AnimationLod off{};
     off.enabled = false;

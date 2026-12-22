@@ -37,6 +37,7 @@ class VarBoard;
 class ProjectileSystem;
 class WeaponBoard;
 class WeaponVerifier;
+class AvatarVerifier;
 class InteractionVerifier;
 class TextureGallery;
 
@@ -783,6 +784,8 @@ private:
     std::unique_ptr<WeaponVerifier> weapon_verifier_;
     bool verify_interactions_{false};
     std::unique_ptr<InteractionVerifier> interaction_verifier_;
+    /** ``debug.ptv.verify_avatar``: scripted hands, buttons and camera. */
+    std::unique_ptr<AvatarVerifier> avatar_verifier_;
     // debug.ptv.verify_textures: the on-headset texture gallery.
     bool verify_textures_{false};
     std::unique_ptr<TextureGallery> texture_gallery_;

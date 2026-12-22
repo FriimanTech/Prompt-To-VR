@@ -262,6 +262,40 @@ picks `model_animated.glb`. Newer runs stop at `uthana_animation` (or at
 `asset_normalization`, which now refuses an unfinished Uthana character) with
 a message that names the missing clip.
 
+## Full-body avatar: stretched arms, a wrung wrist, or fingers that bend strangely
+
+Click **Refresh player avatar** on the project page (free; nothing paid is
+regenerated), or run:
+
+```
+python apps/orchestrator/scripts/run_stages.py <project_id> avatar_conditioning asset_normalization asset_optimization scene_compile quest_build
+```
+
+What each one was:
+
+- **Arms stretched into sheets, or forearms sliding sideways as the palm
+  turns.** Version 1 of `avatar_conditioning` (21 December 2026) gave its new
+  joints the wrong bind matrix. Version 2 starts again from Uthana's original.
+- **Wrist wrung like a candy wrapper.** The avatar has no arm twist joints: it
+  was built before the stage existed.
+- **Fingers that break up or bend beside themselves** (thumbstick → thumb,
+  trigger → index, grip → middle, ring, pinky). Uthana's finger joints are not
+  inside the fingers. The stage moves them in.
+
+If it still looks wrong afterwards:
+
+- `avatar_conditioning.json` lists `kept_original`: hands and arms left as
+  Uthana rigged them, and why. "found 4 fingers on the mesh, not 5" means the
+  3D model itself has fused fingers; regenerate the model.
+- In logcat, `left arm twist joints: forearm 3, upper arm 2` means the twist
+  joints were found. `forearm 0 (the bone takes a share instead)` means the
+  avatar was not conditioned, or that arm was refused.
+- `python apps/orchestrator/scripts/verify_avatar.py <project_id>` photographs
+  27 poses on a connected Quest without anyone wearing it.
+
+To undo, copy `assets/<id>/.pre_conditioning/<file>.glb` back and re-run the
+sequence from `asset_normalization`.
+
 ## `socket_generation` fails: "could not build ptv_glb_views"
 
 The stage renders each held item with the `ptv_glb_views` tool and builds it on

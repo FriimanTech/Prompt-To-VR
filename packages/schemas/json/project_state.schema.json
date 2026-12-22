@@ -29,6 +29,7 @@
         "asset_animation",
         "uthana_motion_plan",
         "uthana_animation",
+        "avatar_conditioning",
         "asset_normalization",
         "socket_generation",
         "asset_contract",

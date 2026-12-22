@@ -17,7 +17,7 @@ flowchart TD
     S5 --> S6[6 reference_images] --> S7[7 tripo_models] --> S7b[7b character_routing]
     S7b --> S8a[8a uthana_rigging] --> S8[8 asset_rigging] --> S9[9 asset_animation]
     S9 --> S9b[9b uthana_motion_plan] --> S9c[9c uthana_animation]
-    S9c --> S10[10 asset_normalization] --> S10b[10b socket_generation] --> S11[11 asset_contract]
+    S9c --> S9d[9d avatar_conditioning] --> S10[10 asset_normalization] --> S10b[10b socket_generation] --> S11[11 asset_contract]
   end
   subgraph gen [World, code, compile]
     S11 --> S12[12 world_generation] --> S13[13 code_generation]
@@ -59,6 +59,7 @@ Two ordering facts that matter when reading older notes:
 | 9 | `asset_animation` | Tripo animation retarget + clip contract | [PC](PC_VR_Stages/09_asset_animation/README.md) · [Quest](Quest_Stages/09_asset_animation/README.md) |
 | 9b | `uthana_motion_plan` | Choose each character's Uthana motions | [PC](PC_VR_Stages/09b_uthana_motion_plan/README.md) · [Quest](Quest_Stages/09b_uthana_motion_plan/README.md) |
 | 9c | `uthana_animation` | Resolve, download and merge Uthana clips | [PC](PC_VR_Stages/09c_uthana_animation/README.md) · [Quest](Quest_Stages/09c_uthana_animation/README.md) |
+| 9d | `avatar_conditioning` | Player avatar: arm twist joints and refitted finger joints (free) | [PC](PC_VR_Stages/09d_avatar_conditioning/README.md) · [Quest](Quest_Stages/09d_avatar_conditioning/README.md) |
 | 10 | `asset_normalization` | Validate GLBs, record metadata | [PC](PC_VR_Stages/10_asset_normalization/README.md) · [Quest](Quest_Stages/10_asset_normalization/README.md) |
 | 10b | `socket_generation` | Find each item's sockets on the mesh (vision + geometry + verify) | [PC](PC_VR_Stages/10b_socket_generation/README.md) · [Quest](Quest_Stages/10b_socket_generation/README.md) |
 | 11 | `asset_contract` | Merge sockets + holds, character model frames | [PC](PC_VR_Stages/11_asset_contract/README.md) · [Quest](Quest_Stages/11_asset_contract/README.md) |

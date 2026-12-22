@@ -241,8 +241,17 @@ const STAGES: StageMeta[] = [
       "Reuses motions already in your Uthana organisation by name, generates the rest, adds the shared idle, and merges all clips into one animated GLB.",
   },
   {
-    id: "asset_normalization",
+    id: "avatar_conditioning",
     step: 18,
+    label: "Avatar conditioning",
+    group: "assets",
+    cost: "free",
+    blurb:
+      "Player avatar only: adds arm twist joints so a turned palm rolls the whole forearm, and moves the finger joints into the fingers so each curl bends at the knuckles. Anything that comes out worse than Uthana's rig is left alone.",
+  },
+  {
+    id: "asset_normalization",
+    step: 19,
     label: "Asset normalization",
     group: "assets",
     cost: "free",
@@ -251,7 +260,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "socket_generation",
-    step: 19,
+    step: 20,
     label: "Socket generation",
     group: "assets",
     cost: "credits",
@@ -260,7 +269,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "asset_contract",
-    step: 20,
+    step: 21,
     label: "Asset contract",
     group: "assets",
     cost: "free",
@@ -269,7 +278,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "world_generation",
-    step: 21,
+    step: 22,
     label: "VR environments",
     group: "build",
     cost: "llm",
@@ -278,7 +287,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "code_generation",
-    step: 22,
+    step: 23,
     label: "Gameplay C++",
     group: "build",
     cost: "llm",
@@ -287,7 +296,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "asset_optimization",
-    step: 23,
+    step: 24,
     label: "Decimation and LODs",
     group: "compile",
     cost: "free",
@@ -296,7 +305,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "scene_compile",
-    step: 24,
+    step: 25,
     label: "Scene compile",
     group: "compile",
     cost: "free",
@@ -305,7 +314,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "scene_review",
-    step: 25,
+    step: 26,
     label: "Scene review",
     group: "compile",
     cost: "llm",
@@ -314,7 +323,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "cmake_build",
-    step: 26,
+    step: 27,
     label: "CMake build (.exe)",
     group: "ship",
     cost: "free",
@@ -323,7 +332,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "quest_build",
-    step: 26,
+    step: 27,
     label: "Quest APK build",
     group: "ship",
     cost: "free",
@@ -332,7 +341,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "quest_runtime_verify",
-    step: 27,
+    step: 28,
     label: "Verify on headset",
     group: "ship",
     cost: "free",
@@ -344,7 +353,7 @@ const STAGES: StageMeta[] = [
   // the step number is what the timeline shows.
   {
     id: "engine_promotion",
-    step: 27,
+    step: 28,
     label: "Engine promotion",
     group: "ship",
     cost: "free",
@@ -353,7 +362,7 @@ const STAGES: StageMeta[] = [
   },
   {
     id: "engine_promotion",
-    step: 28,
+    step: 29,
     label: "Engine promotion",
     group: "ship",
     cost: "free",

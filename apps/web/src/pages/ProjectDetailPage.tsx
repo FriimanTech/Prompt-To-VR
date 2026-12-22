@@ -569,6 +569,25 @@ export default function ProjectDetailPage() {
               Verify on headset
             </button>
           )}
+          {p.player_experience !== "hands_only" && (
+            <button
+              className={busy ? "ptv-button cursor-not-allowed opacity-40" : "ptv-button"}
+              disabled={busy}
+              title="Free. Corrects the player avatar's arms and fingers from Uthana's original, then re-runs normalization, LODs, scene compile and the build. Nothing paid is regenerated."
+              onClick={() => {
+                setNotice("Starting refresh player avatar…");
+                api
+                  .refreshAvatar(id)
+                  .then(() => {
+                    setNotice("Refreshing the player avatar and rebuilding; see the events log.");
+                    void qc.invalidateQueries({ queryKey: ["project", id] });
+                  })
+                  .catch((e) => setNotice(`Could not refresh the avatar: ${String(e)}`));
+              }}
+            >
+              Refresh player avatar
+            </button>
+          )}
         </div>
       </div>
 

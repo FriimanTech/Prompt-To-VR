@@ -75,6 +75,13 @@ TEXTURE_PIPELINE_VERSION = 1
 #: Shared, hash-named texture files: ``projects/<id>/assets/ptv_textures/``.
 TEXTURE_DIR_NAME = "ptv_textures"
 
+#: Share of an avatar LOD's triangles reserved for EACH of the player's hands,
+#: on the levels seen up close. They are held 30 cm from the player's eyes and
+#: bend at every finger; sharing one budget with the body left an index finger
+#: 44 triangles.
+HAND_TRIANGLE_SHARE = 0.13
+HAND_DETAIL_LEVELS = (0, 1)
+
 #: How far (as a fraction) an LOD's longest axis may drift from LOD0's before
 #: it is rebuilt with the topology-preserving simplifier.
 LOD_EXTENT_TOLERANCE = 0.02
@@ -302,6 +309,9 @@ def run(ctx: PipelineContext) -> StageResult:
     total_src_tris = 0
     total_out_tris = 0
 
+    from .stage_avatar_conditioning import check_shipped_lod, player_avatar_ids, recondition
+
+    avatars = set(player_avatar_ids(ctx))
     for asset_id in usable:
         ctx.raise_if_cancelled()
         info = report[asset_id]
@@ -334,8 +344,10 @@ def run(ctx: PipelineContext) -> StageResult:
 
         budget = int(budgets.get(asset_id, profile.min_triangles_per_asset))
         plan = tex_plan.get(asset_id) or {}
-        try:
-            lod_info = _build_lod_chain(
+        hands = _hand_joints(src) if asset_id in avatars else []
+
+        def build() -> dict[str, Any]:
+            return _build_lod_chain(
                 tool=tool,
                 source=src,
                 asset_id=asset_id,
@@ -346,7 +358,27 @@ def run(ctx: PipelineContext) -> StageResult:
                 drop_triangles=_engine_drawn_parts(ctx, asset_id),
                 textures_map=plan.get("map_path"),
                 textures_fingerprint=plan.get("fingerprint", ""),
+                detail_joints=hands,
             )
+
+        try:
+            lod_info = build()
+            if asset_id in avatars:
+                # The last word on the avatar's hands and arms is the mesh the
+                # headset draws. A part that decimation made worse than
+                # Uthana's goes back to Uthana's.
+                lod0_target = max(1, int(round(budget * profile.lod_ratios[0])))
+                for _ in range(4):
+                    bad = check_shipped_lod(
+                        ctx, asset_id, src, ctx.settings.repo_root / lod_info["lod_paths"][0],
+                        lambda original, out: _decimate(tool, original, out, lod0_target, hands))
+                    if not bad:
+                        break
+                    for part, why in bad.items():
+                        ctx.emit(stage, "warning",
+                                 f"{asset_id}: {part} kept as Uthana rigged it: {why}")
+                    recondition(ctx, asset_id, src, bad)
+                    lod_info = build()
         except Exception as exc:  # noqa: BLE001 - report and keep going
             info["optimization"] = {"status": "failed", "reason": str(exc)}
             ctx.emit(stage, "warning", f"{asset_id}: optimize failed: {exc}")
@@ -475,6 +507,36 @@ def _engine_drawn_parts(ctx: PipelineContext, asset_id: str) -> Path | None:
     return p if p.exists() else None
 
 
+def _hand_joints(source: Path) -> list[str]:
+    """Names of the hand joints in an avatar's GLB, as the optimizer needs them."""
+    from .uthana import rig_conditioning as rc
+    from .uthana.gltf_io import Glb, GltfError
+
+    try:
+        glb = Glb.load(source)
+    except (GltfError, OSError):
+        return []
+    names = rc.names_of(glb)
+    found = [rc._find(names, rc._sided(rc._HAND, side)) for side in (0, 1)]
+    return [glb.nodes[j]["name"] for j in found if j >= 0]
+
+
+def _detail_args(target: int, joints: list[str]) -> list[str]:
+    if not joints:
+        return []
+    return ["--detail-joints", ",".join(joints),
+            "--detail-tris", str(max(200, int(target * HAND_TRIANGLE_SHARE)))]
+
+
+def _decimate(tool: Path, source: Path, out: Path, target: int, joints: list[str]) -> None:
+    proc = subprocess.run(
+        [str(tool), "--input", str(source), "--output", str(out), "--target-tris", str(target),
+         *_detail_args(target, joints)], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ptv_glb_optimize failed for {source.name}: "
+                           f"{(proc.stderr or proc.stdout)[:300]}")
+
+
 def _build_lod_chain(
     *,
     tool: Path,
@@ -487,6 +549,7 @@ def _build_lod_chain(
     drop_triangles: Path | None = None,
     textures_map: Path | None = None,
     textures_fingerprint: str = "",
+    detail_joints: list[str] | None = None,
 ) -> dict[str, Any]:
     """Emit LOD0..LODn for one asset and return the recorded metadata.
 
@@ -505,6 +568,8 @@ def _build_lod_chain(
     if drop_triangles is not None:
         fingerprint = f"{fingerprint}|drop:{drop_triangles.stat().st_size}"
     fingerprint = f"{fingerprint}|tex:{TEXTURE_PIPELINE_VERSION}:{textures_fingerprint}"
+    if detail_joints:
+        fingerprint = f"{fingerprint}|hands:{HAND_TRIANGLE_SHARE}:{HAND_DETAIL_LEVELS}"
 
     if stamp_path.exists():
         try:
@@ -560,6 +625,8 @@ def _build_lod_chain(
             args += ["--drop-triangles", str(drop_triangles)]
         if textures_map is not None:
             args += ["--textures", str(textures_map)]
+        if level in HAND_DETAIL_LEVELS:
+            args += _detail_args(target, detail_joints or [])
         proc = subprocess.run(args, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(
@@ -1111,8 +1178,18 @@ def _newest_build_tool(ctx: PipelineContext, name: str) -> Optional[Path]:
 # ---------------------------------------------------------------------------
 
 
+def _knows_hand_detail(tool: Path) -> bool:
+    """False for a build from before ``--detail-joints``; its usage says so."""
+    try:
+        proc = subprocess.run([str(tool)], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "--detail-joints" in (proc.stderr or "") + (proc.stdout or "")
+
+
 def _ensure_tool(ctx: PipelineContext, stage: ProjectStage) -> Path:
-    """Locate ``ptv_glb_optimize``, building it once if necessary."""
+    """Locate ``ptv_glb_optimize``, building it when it is missing or older
+    than the options this stage passes."""
 
     exe = "ptv_glb_optimize.exe" if _is_windows() else "ptv_glb_optimize"
     engine_build = ctx.settings.engine_dir / "build"
@@ -1120,10 +1197,10 @@ def _ensure_tool(ctx: PipelineContext, stage: ProjectStage) -> Path:
         # Newest wins: several build trees can each hold a copy, and an old
         # one would silently drop textures.
         found = sorted(engine_build.rglob(exe), key=lambda p: p.stat().st_mtime)
-        if found:
+        if found and _knows_hand_detail(found[-1]):
             return found[-1]
 
-    ctx.emit(stage, "info", "Building ptv_glb_optimize (first run)")
+    ctx.emit(stage, "info", "Building ptv_glb_optimize (first run, or the engine is newer)")
     from ..build import configure_and_build
 
     build_dir = ctx.settings.engine_dir / "build" / "vs2026-x64"
@@ -1143,8 +1220,9 @@ def _ensure_tool(ctx: PipelineContext, stage: ProjectStage) -> Path:
             "could not build ptv_glb_optimize (see logs); asset optimization "
             "cannot run without it"
         )
-    for candidate in (ctx.settings.engine_dir / "build").rglob(exe):
-        return candidate
+    found = sorted((ctx.settings.engine_dir / "build").rglob(exe), key=lambda p: p.stat().st_mtime)
+    if found:
+        return found[-1]
     raise RuntimeError("ptv_glb_optimize built but the executable was not found")
 
 

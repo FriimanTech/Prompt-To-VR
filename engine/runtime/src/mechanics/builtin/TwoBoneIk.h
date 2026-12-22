@@ -13,8 +13,7 @@
 //
 //   1. A POLE HINT is mandatory. Two known points (shoulder and wrist) leave
 //      the elbow free on a circle, so without a preferred direction the elbow
-//      can flip behind the arm. The hint is a bend-plane preference, biased
-//      down and back from the torso.
+//      can flip behind the arm. ``bend_direction`` supplies it.
 //   2. NEVER distance-clamp the wrist. If the player reaches beyond the
 //      avatar's arm length the hand stays at the controller and the chain
 //      simply straightens. Pulling the hand back to arm's length is far more
@@ -140,6 +139,61 @@ inline Solution solve(const glm::vec3& shoulder, const glm::vec3& target,
     out.elbow = shoulder + axis * a + bend * h;
     out.valid = true;
     return out;
+}
+
+/** Which way the elbow bends for a hand in direction ``chain`` from the
+ *  shoulder: unit, perpendicular to ``chain``.
+ *
+ *  Projecting one fixed "down and back" pole off the chain is the usual way,
+ *  and it has TWO directions where it says nothing and the elbow spins: along
+ *  the pole (a hand at a hip holster) and opposite it (a hand raised in
+ *  front). Every rule needs at least one such direction, so this one has
+ *  exactly one and puts it where no hand goes: straight behind the shoulder.
+ *  It takes the natural bend for a hand held out in front (``ahead``, with
+ *  the elbow toward ``bend_ahead``) and carries it along the shortest arc to
+ *  wherever the hand is. Hand in front: elbow down and a little out. Hand
+ *  down: elbow back. Hand overhead: elbow forward.
+ *
+ *  A function of the hand's POSITION only, so turning the palm cannot move
+ *  the elbow, and it does not care how straight the arm is. */
+inline glm::vec3 bend_direction(const glm::vec3& chain, const glm::vec3& ahead,
+                                const glm::vec3& bend_ahead) {
+    const float d = glm::dot(ahead, chain);
+    glm::vec3 out = bend_ahead;
+    if (d > -0.9999f) {
+        const glm::vec3 c = glm::cross(ahead, chain);
+        out = glm::normalize(glm::quat(1.0f + d, c.x, c.y, c.z)) * bend_ahead;
+    }
+    out -= chain * glm::dot(out, chain);
+    const float l = glm::length(out);
+    if (l > 1.0e-4f) return out / l;
+    glm::vec3 any = glm::cross(chain, glm::vec3(1.0f, 0.0f, 0.0f));
+    if (glm::length(any) < 1.0e-3f) any = glm::cross(chain, glm::vec3(0.0f, 0.0f, 1.0f));
+    return glm::normalize(any);
+}
+
+/** Axis the elbow hinges about: a positive turn folds the forearm toward the
+ *  shoulder. Built from the bend direction, not from the bones, so it stays
+ *  defined when the arm is perfectly straight. Unit, perpendicular to both. */
+inline glm::vec3 elbow_hinge(const glm::vec3& axis, const glm::vec3& bend) {
+    return glm::normalize(glm::cross(bend, axis));
+}
+
+/** Rotation whose X runs along ``along`` and whose Z is ``hinge``. */
+inline glm::quat bone_frame(const glm::vec3& along, const glm::vec3& hinge) {
+    const glm::vec3 x = glm::normalize(along);
+    const glm::vec3 z = glm::normalize(hinge - x * glm::dot(hinge, x));
+    return glm::normalize(glm::quat_cast(glm::mat3(x, glm::cross(z, x), z)));
+}
+
+/** World rotation for a bone so it points ``along`` with its elbow hinge on
+ *  ``hinge``, given how it lay at bind. Fully determined: unlike a shortest-arc
+ *  swing it leaves no arbitrary roll in the bone. */
+inline glm::quat oriented_bone(const glm::quat& bind_rot, const glm::vec3& bind_along,
+                               const glm::vec3& bind_hinge, const glm::vec3& along,
+                               const glm::vec3& hinge) {
+    return glm::normalize(bone_frame(along, hinge) *
+                          glm::inverse(bone_frame(bind_along, bind_hinge)) * bind_rot);
 }
 
 /** Rotation that takes ``from`` to ``to``, both unit-ish direction vectors.

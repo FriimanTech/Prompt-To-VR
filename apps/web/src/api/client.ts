@@ -172,6 +172,13 @@ export const api = {
     req<{ ok: boolean; mode: string; stage: string }>(`/projects/${id}/verify`, {
       method: "POST",
     }),
+  /** Full Player Avatar only: re-condition the avatar's arms and fingers and
+   *  rebuild (normalization, LODs, scene, build). Free. */
+  refreshAvatar: (id: string) =>
+    req<{ ok: boolean; mode: string; stage: string }>(
+      `/projects/${id}/refresh-avatar`,
+      { method: "POST" },
+    ),
   launchSample: () =>
     req<{ ok: boolean; exe: string }>("/sample/launch", { method: "POST" }),
   launchQuestSample: () =>

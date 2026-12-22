@@ -101,6 +101,7 @@ Prompt-To-VR/
 │       ├── asset_animation.json
 │       ├── uthana_motion_plan.json
 │       ├── uthana_animation.json         # Uthana motion ledger
+│       ├── avatar_conditioning.json      # player avatar: what was done and measured, per hand and arm
 │       ├── asset_normalization.json
 │       ├── socket_report.json
 │       ├── asset_contract.json
@@ -117,6 +118,7 @@ Prompt-To-VR/
 │       │   ├── model_uthana_rigged.glb   # after uthana_rigging
 │       │   ├── model_rigged.glb          # after asset_rigging
 │       │   ├── model_animated.glb        # after asset_animation / uthana_animation
+│       │   ├── .pre_conditioning/        # player avatar's GLB before avatar_conditioning
 │       │   ├── tripo_task.json
 │       │   ├── sockets/                  # socket_generation views, masks, result.json
 │       │   ├── <id>_lod0..3.glb          # decimated LOD chain (shipped)

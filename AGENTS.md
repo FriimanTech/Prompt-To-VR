@@ -396,6 +396,24 @@ orchestrator and a reusable Vulkan + OpenXR engine core.
    `model_animated.glb` (clip names = motion names, one Hips offset per
    character so the origin sits at the character's middle) and writes the
    `asset_animation.json` entry with `provider: "uthana"` and clip speeds.
+6f. **Avatar conditioning** (`avatar_conditioning`, free, deterministic):
+   the player's full-body avatar only (`full_avatar`). Always conditions
+   from Uthana's original (`.pre_conditioning/`): twist joints on forearms
+   (3) and upper arms (2), finger joints moved onto the fingers' mesh
+   centrelines (`finger_refit.py`), fingertip joints, a `GripFrame` marker
+   that keeps the hand where it was on the controller. NEVER compute an
+   added or moved joint's inverse bind as `inverse(world)`: Uthana files
+   carry a mesh offset in it; use `inverse_bind_for`. `rule_problems`
+   guards Uthana's clips (joint order, rest rotations, keyframes, rest
+   pose); `avatar_gate` poses the mesh and compares it with Uthana's, here
+   and again on the shipped LOD0 in `asset_optimization`. A hand or arm
+   that comes out worse stays as rigged. `pose_check.py` mirrors
+   `FingerCurl.h`, `HandRig.cpp` and the arm solve: change them together.
+   After touching any of it, run `scripts/verify_avatar.py <project_id>`
+   and LOOK at the screenshots. Existing games: "Refresh player avatar" =
+   avatar_conditioning -> asset_normalization -> asset_optimization ->
+   scene_compile -> build. A plain Resume skips a stage added after the
+   project last ran. See `docs/All_Stages_Docs/*/09d_avatar_conditioning`.
 7. Assets **validated** (`asset_normalization`): GLB header/JSON check plus
    scale / collision metadata. This stage does NOT modify geometry.
 7a. **Socket generation** (`socket_generation`): for every item the

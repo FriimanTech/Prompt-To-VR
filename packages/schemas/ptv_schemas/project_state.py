@@ -54,6 +54,10 @@ class ProjectStage(str, Enum):
     # Resolves, downloads and merges the planned Uthana motions into one
     # animated GLB per character.
     uthana_animation = "uthana_animation"
+    # Free, deterministic: arm twist joints for the player's full-body avatar
+    # and its finger joints moved into its fingers, so first-person wrists and
+    # finger curls deform cleanly.
+    avatar_conditioning = "avatar_conditioning"
     asset_normalization = "asset_normalization"
     # Finds the sockets interaction_design asked for on each mesh: multi-view
     # renders, Gemini part segmentation + keypoints, exact triangle-ID

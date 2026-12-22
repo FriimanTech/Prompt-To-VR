@@ -221,6 +221,11 @@ only when the game calls for it:
   `ptv_glb_views` render of the same LOD: the asset must cover enough of the
   view, show no magenta (missing-texture) pixels, keep at least 30% of the
   reference's colourfulness and gain no more than 30% near-white surface.
+- **Avatar poses (run by hand, not part of the stage):**
+  `python apps/orchestrator/scripts/verify_avatar.py <project_id>` launches with
+  `debug.ptv.verify_avatar 1`. The engine's `AvatarVerifier` scripts both
+  hands, every button and the camera through 27 poses, and the script saves a
+  Quest screenshot of each plus a contact sheet.
 - **Interactions + requirement viewpoints (scenes with grabbables, buttons,
   challenges, explosives or `verify_viewpoints`):** a FIFTH launch with
   `debug.ptv.verify_interactions 1`. The engine's `InteractionVerifier`

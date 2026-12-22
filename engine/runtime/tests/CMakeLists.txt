@@ -17,6 +17,10 @@ add_test(NAME ptv_smoke_locomotion_variants
 add_test(NAME ptv_smoke_uthana_root_bake
          COMMAND ptv_smoke uthana_root_bake
                  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/uthana_walk_merged.glb")
+# builtin.avatar_body's arm solve on that same rig.
+add_test(NAME ptv_smoke_avatar_arm
+         COMMAND ptv_smoke avatar_arm
+                 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/uthana_walk_merged.glb")
 add_test(NAME ptv_smoke_openxr_detect
          COMMAND ptv_smoke openxr)
 # openxr_detect passes even without a runtime; it just prints whether the
@@ -154,6 +158,8 @@ add_test(NAME ptv_smoke_player_character COMMAND ptv_smoke player_character)
 add_test(NAME ptv_smoke_player_self_push COMMAND ptv_smoke player_self_push)
 add_test(NAME ptv_smoke_sprint_gate COMMAND ptv_smoke sprint_gate)
 add_test(NAME ptv_smoke_avatar_anchor COMMAND ptv_smoke avatar_anchor)
+add_test(NAME ptv_smoke_twist_distribution COMMAND ptv_smoke twist_distribution)
+add_test(NAME ptv_smoke_finger_curl COMMAND ptv_smoke finger_curl)
 add_test(NAME ptv_smoke_height_calibration COMMAND ptv_smoke height_calibration)
 add_test(NAME ptv_smoke_arm_assist COMMAND ptv_smoke arm_assist)
 add_test(NAME ptv_smoke_teleport_pitch COMMAND ptv_smoke teleport_pitch)

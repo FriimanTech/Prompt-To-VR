@@ -85,7 +85,8 @@ flowchart TD
   Rigging --> Animation[asset_animation]
   Animation --> UthanaPlan[uthana_motion_plan.json]
   UthanaPlan --> UthanaAnim["uthana_animation → model_animated.glb"]
-  UthanaAnim --> Normalize[asset_normalization.json]
+  UthanaAnim --> AvatarCond["avatar_conditioning → player avatar twist joints + finger joints"]
+  AvatarCond --> Normalize[asset_normalization.json]
   Normalize --> Sockets["socket_generation → socket_report.json"]
   Sockets --> Contract["asset_contract: sockets + holds + character model frame"]
   BuildSpec --> WorldGen

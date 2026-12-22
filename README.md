@@ -181,6 +181,7 @@ prompt
   →  9.  asset_animation          Tripo animation retarget
   →  9b. uthana_motion_plan       pick each character's Uthana motions
   →  9c. uthana_animation         resolve, download, merge Uthana clips
+  →  9d. avatar_conditioning      player avatar: arm twist joints, finger joints refitted
   → 10.  asset_normalization      validate GLBs, scale / collision metadata
   → 10b. socket_generation        Gemini vision + geometry finds sockets
   → 11.  asset_contract           sockets, holds, character model frames

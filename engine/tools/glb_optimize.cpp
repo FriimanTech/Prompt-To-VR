@@ -39,6 +39,13 @@
 //     animation clips are copied verbatim into EVERY LOD, so one palette
 //     serves all levels and a mid-animation LOD switch is safe.
 //
+//   * --detail-joints LeftHand,RightHand --detail-tris N reserves N triangles
+//     for the skin each named joint (and everything below it) controls. The
+//     player's own hands are 30 cm from their eyes and bend at every finger;
+//     sharing one budget with the body left an index finger 44 triangles. The
+//     named parts are simplified first, to their own budget, then locked while
+//     the rest takes what is left.
+//
 // Extra modes for the stage:
 //   --list-images            print the base-colour images (hash, mime, size,
 //                            materials) as JSON and exit
@@ -60,6 +67,7 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -99,6 +107,8 @@ struct Options {
     // before simplification (a modelled bowstring the engine draws itself).
     std::string drop_triangles;
     std::string textures_map;
+    std::vector<std::string> detail_joints;
+    std::size_t detail_tris = 0;  // per detail joint
     bool list_images = false;
     std::string extract_dir;
 };
@@ -110,6 +120,7 @@ void print_usage() {
         "                       --target-tris <N> [--sloppy]\n"
         "                       [--textures <map.json>] [--report <r.json>]\n"
         "                       [--drop-triangles <ids.json>]\n"
+        "                       [--detail-joints <a,b> --detail-tris <N>]\n"
         "       ptv_glb_optimize --input <in.glb> --list-images\n"
         "                       [--extract-images <dir>]\n");
 }
@@ -136,6 +147,17 @@ bool parse_args(int argc, char** argv, Options& opt) {
             opt.allow_sloppy = true;
         } else if (a == "--drop-triangles") {
             if (!next(opt.drop_triangles)) return false;
+        } else if (a == "--detail-joints") {
+            std::string v;
+            if (!next(v)) return false;
+            std::stringstream ss(v);
+            for (std::string name; std::getline(ss, name, ',');) {
+                if (!name.empty()) opt.detail_joints.push_back(name);
+            }
+        } else if (a == "--detail-tris") {
+            std::string v;
+            if (!next(v)) return false;
+            opt.detail_tris = static_cast<std::size_t>(std::stoull(v));
         } else if (a == "--textures") {
             if (!next(opt.textures_map)) return false;
         } else if (a == "--list-images") {
@@ -228,7 +250,45 @@ struct Optimized {
     float simplify_error{0.0f};
     float uv_weight{0.0f};
     bool used_sloppy{false};
+    /** Triangles left in each detail part. */
+    std::vector<std::size_t> detail_triangles;
 };
+
+/** Which detail part each vertex belongs to (1-based; 0 = none). A vertex is a
+ *  part's when most of its weight is on that joint's subtree. */
+std::vector<std::uint32_t> detail_parts(const std::vector<SkinnedVertex>& verts,
+                                        const SkeletonData& skel,
+                                        const std::vector<std::string>& names) {
+    std::vector<std::uint32_t> of_joint(skel.joint_count(), 0u);
+    for (std::size_t n = 0; n < names.size(); ++n) {
+        const auto it = skel.name_to_joint.find(names[n]);
+        if (it == skel.name_to_joint.end()) {
+            std::fprintf(stderr, "note: no joint named %s to keep detail on\n",
+                         names[n].c_str());
+            continue;
+        }
+        for (std::size_t j = 0; j < of_joint.size(); ++j) {
+            for (int k = static_cast<int>(j); k >= 0; k = skel.parents[static_cast<std::size_t>(k)]) {
+                if (k == it->second) {
+                    of_joint[j] = static_cast<std::uint32_t>(n + 1);
+                    break;
+                }
+            }
+        }
+    }
+    std::vector<std::uint32_t> out(verts.size(), 0u);
+    for (std::size_t i = 0; i < verts.size(); ++i) {
+        std::map<std::uint32_t, int> sum;
+        for (int k = 0; k < 4; ++k) {
+            const auto j = static_cast<std::size_t>(verts[i].joints[k]);
+            if (j < of_joint.size()) sum[of_joint[j]] += verts[i].weights[k];
+        }
+        for (const auto& [part, w] : sum) {
+            if (part != 0u && w > 127) out[i] = part;
+        }
+    }
+    return out;
+}
 
 std::vector<int> triangle_materials(const MeshMaterials& mats, std::size_t tri_count) {
     std::vector<int> tm(tri_count, mats.materials.empty()
@@ -247,7 +307,9 @@ template <class V>
 bool optimize_mesh(std::vector<V> verts, std::vector<std::uint32_t> indices,
                    std::vector<int> tri_mat, const MeshMaterials& mats,
                    std::size_t target_tris, bool skinned, bool allow_sloppy,
-                   Optimized<V>& out, std::string& err) {
+                   Optimized<V>& out, std::string& err,
+                   std::vector<std::uint32_t> part = {}, std::size_t part_count = 0,
+                   std::size_t part_tris = 0) {
     const std::size_t tri_count = indices.size() / 3;
     // Material per vertex. The loaders emit each primitive's vertices once,
     // so a vertex has one material; a file that shares one between two
@@ -261,6 +323,7 @@ bool optimize_mesh(std::vector<V> verts, std::vector<std::uint32_t> indices,
                 vmat[vi] = m;
             } else if (vmat[vi] != m) {
                 verts.push_back(verts[vi]);
+                if (!part.empty()) part.push_back(part[vi]);
                 vmat.push_back(m);
                 vi = static_cast<std::uint32_t>(verts.size() - 1);
             }
@@ -281,6 +344,11 @@ bool optimize_mesh(std::vector<V> verts, std::vector<std::uint32_t> indices,
     std::vector<V> welded(unique);
     std::vector<std::uint32_t> welded_mat(unique);
     std::vector<unsigned int> welded_idx(indices.size());
+    std::vector<std::uint32_t> welded_part(part.empty() ? 0 : unique);
+    if (!part.empty()) {
+        meshopt_remapVertexBuffer(welded_part.data(), part.data(), part.size(),
+                                  sizeof(std::uint32_t), remap.data());
+    }
     meshopt_remapVertexBuffer(welded.data(), verts.data(), verts.size(), sizeof(V),
                               remap.data());
     meshopt_remapVertexBuffer(welded_mat.data(), vmat.data(), vmat.size(),
@@ -331,11 +399,50 @@ bool optimize_mesh(std::vector<V> verts, std::vector<std::uint32_t> indices,
     if (target_index_count < welded_idx.size()) {
         float result_error = 0.0f;
         const unsigned int flags = skinned ? meshopt_SimplifyRegularize : 0u;
-        result_count = meshopt_simplifyWithAttributes(
-            simplified.data(), welded_idx.data(), welded_idx.size(),
-            &welded[0].pos[0], welded.size(), sizeof(V), attrs.data(),
-            kAttr * sizeof(float), weights, kAttr, /*vertex_lock=*/nullptr,
-            target_index_count, /*target_error=*/1.0f, flags, &result_error);
+        std::vector<unsigned char> lock;
+        const auto in_part = [&](const std::vector<unsigned int>& idx, std::size_t count,
+                                 std::uint32_t p) {
+            std::size_t n = 0;
+            for (std::size_t t = 0; t + 2 < count; t += 3) {
+                n += welded_part[idx[t]] == p && welded_part[idx[t + 1]] == p &&
+                     welded_part[idx[t + 2]] == p;
+            }
+            return n;
+        };
+        if (!welded_part.empty()) {
+            // Each part down to its own budget, everything else held still...
+            lock.resize(welded.size());
+            for (std::uint32_t p = 1; p <= part_count; ++p) {
+                const std::size_t have = in_part(welded_idx, welded_idx.size(), p);
+                if (have <= part_tris) continue;
+                for (std::size_t i = 0; i < welded.size(); ++i) lock[i] = welded_part[i] != p;
+                std::vector<unsigned int> next(welded_idx.size());
+                const std::size_t n = meshopt_simplifyWithAttributes(
+                    next.data(), welded_idx.data(), welded_idx.size(),
+                    &welded[0].pos[0], welded.size(), sizeof(V), attrs.data(),
+                    kAttr * sizeof(float), weights, kAttr, lock.data(),
+                    welded_idx.size() - (have - part_tris) * 3, /*target_error=*/1.0f, flags,
+                    nullptr);
+                next.resize(n);
+                welded_idx = std::move(next);
+            }
+            // ...then the parts held still while the rest takes what is left.
+            for (std::size_t i = 0; i < welded.size(); ++i) lock[i] = welded_part[i] != 0u;
+            simplified.resize(welded_idx.size());
+            result_count = welded_idx.size();
+        }
+        if (target_index_count < welded_idx.size()) {
+            result_count = meshopt_simplifyWithAttributes(
+                simplified.data(), welded_idx.data(), welded_idx.size(),
+                &welded[0].pos[0], welded.size(), sizeof(V), attrs.data(),
+                kAttr * sizeof(float), weights, kAttr, lock.empty() ? nullptr : lock.data(),
+                target_index_count, /*target_error=*/1.0f, flags, &result_error);
+        } else {
+            simplified = welded_idx;
+        }
+        for (std::uint32_t p = 1; p <= part_count; ++p) {
+            out.detail_triangles.push_back(in_part(simplified, result_count, p));
+        }
         out.simplify_error = result_error;
         // The error-bounded simplifier preserves topology and can stall well
         // above aggressive targets. The sloppy fallback is for distant LODs
@@ -1009,6 +1116,7 @@ void write_report(const Options& opt, const Optimized<V>& m, const WriteStats& s
     rep["simplify_error_rel"] = m.simplify_error;
     rep["uv_weight"] = m.uv_weight;
     rep["used_sloppy"] = m.used_sloppy;
+    rep["detail_triangles"] = m.detail_triangles;
     rep["submeshes"] = m.submeshes.size();
     rep["materials"] = st.materials;
     rep["images"] = st.images;
@@ -1091,8 +1199,13 @@ int main(int argc, char** argv) {
         const std::size_t source_textured = textured_triangle_count(mats);
         auto tri_mat = triangle_materials(mats, source_tris);
         Optimized<SkinnedVertex> m;
+        std::vector<std::uint32_t> part;
+        if (!opt.detail_joints.empty() && opt.detail_tris > 0) {
+            part = detail_parts(verts, skel, opt.detail_joints);
+        }
         if (!optimize_mesh(std::move(verts), std::move(indices), std::move(tri_mat), mats,
-                           opt.target_tris, /*skinned=*/true, false, m, err)) {
+                           opt.target_tris, /*skinned=*/true, false, m, err, std::move(part),
+                           opt.detail_joints.size(), opt.detail_tris)) {
             std::fprintf(stderr, "%s\n", err.c_str());
             return 1;
         }
